@@ -16,7 +16,8 @@ import java.net.URL;
 final class Alerts {
     private static NotificationManager manager(Context c) {
         NotificationManager m = c.getSystemService(NotificationManager.class);
-        m.createNotificationChannel(new NotificationChannel("finds", "Finds", NotificationManager.IMPORTANCE_HIGH));
+        m.createNotificationChannel(new NotificationChannel("steals", "Steals", NotificationManager.IMPORTANCE_HIGH));
+        m.createNotificationChannel(new NotificationChannel("finds", "Other finds", NotificationManager.IMPORTANCE_HIGH));
         m.createNotificationChannel(new NotificationChannel("problems", "Problems", NotificationManager.IMPORTANCE_DEFAULT));
         return m;
     }
@@ -31,8 +32,8 @@ final class Alerts {
         return new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
-    static void find(Context c, String id, String title, String text, String url, String photo) {
-        Notification.Builder b = new Notification.Builder(c, "finds").setSmallIcon(R.drawable.notify).setColor(0xFF1F4D3F)
+    static void find(Context c, String id, String title, String text, String url, String photo, boolean steal) {
+        Notification.Builder b = new Notification.Builder(c, steal ? "steals" : "finds").setSmallIcon(R.drawable.notify).setColor(0xFF1F4D3F)
             .setContentTitle(title).setContentText(text).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(c, id.hashCode(), listing(url), PendingIntent.FLAG_IMMUTABLE))
             .addAction(new Notification.Action.Builder(null, "All photos and why", app(c)).build());

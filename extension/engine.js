@@ -10,12 +10,15 @@ const has = (text, words) => words.find((w) => text.includes(` ${w} `));
 // Sellers sometimes file women's clothes under Men, so the words matter as well as the category.
 export const WOMENS = ["women", "womens", "women s", "woman", "womans", "woman s", "ladies", "ladies s", "lady", "ladys", "lady s", "female", "females", "wmns", "girls", "girl", "girl s"];
 
+export const DAMAGE = ["peeling", "cracked", "cracking", "ripped", "rips", "rip", "torn", "tears", "tear", "scuffed", "stained", "holes", "faulty", "damaged", "broken", "doesn t work", "needs repair", "hole", "stain", "stains", "flaking", "discoloured", "discolouration", "broken zip", "zip broken", "missing button", "missing buttons"];
+
 export const BOMBER = {
   id: "black-leather-bomber",
   name: "Black leather bomber",
   // Two nets: a precise one, and a broad one for sellers who only typed "leather jacket".
   searches: [{ words: "leather", category: 1223 /* Men > Jackets > Bomber */ }, { words: "leather jacket", category: 5 /* Men */ }],
   styleName: "bomber",
+  tags: { material: "leather", colour: "black" }, // What Vinted's own fields must say, when the seller filled them in.
   measure: "what are the pit-to-pit and back length measurements",
   // Item price plus Buyer Protection. Postage is not shown in search results.
   maxTotal: 20,
@@ -39,7 +42,7 @@ export const BOMBER = {
     // This reseller floods both searches with roomy jackets, and some hide holes. Not worth the credit to look at.
     "bulk reseller": ["over 100 new leather jackets listed everyday"],
     "brown, not black": ["dark brown", "chocolate"], // Applies even when the colour tag also lists black.
-    "damaged": ["peeling", "cracked", "cracking", "ripped", "rips", "rip", "torn", "tears", "tear", "scuffed", "stained", "holes", "faulty", "damaged", "broken", "doesn t work", "needs repair"],
+    "damaged": DAMAGE,
   },
   // Mostly sell synthetic "leather". Not a rejection, because each has sold real leather too.
   doubtfulBrands: ["boohoo", "boohooman", "shein", "h&m", "zara", "primark", "asos", "bershka", "pull&bear", "new look", "river island", "topman"],
@@ -50,6 +53,7 @@ export const CHELSEA_BOOTS = {
   name: "Black leather Chelsea boots",
   searches: [{ words: "leather", category: 2661 /* Men > Boots > Chelsea and slip-on */ }, ...["marks spencer", "dr martens", "clarks"].map((words) => ({ words, category: 2661 }))],
   styleName: "Chelsea boot",
+  tags: BOMBER.tags,
   measure: "have they been worn, are there any creases, and how thick is the sole",
   maxTotal: 20,
   stealTotal: 10,
@@ -84,7 +88,9 @@ export const WANTS = [BOMBER, CHELSEA_BOOTS];
 // "Fits men and women" is not a women's listing either.
 const W = "(?:women|womens|women s|woman|ladies|female|girls)", M = "(?:men|mens|men s|man|male|gents|boys)", AND = "(?:and|or|&)";
 const EITHER = new RegExp(` (?:${M} ${AND} ${W}|${W} ${AND} ${M})(?= )`, "g");
-const dropNegated = (t) => t.replace(EITHER, " ").replace(/ (?:(?:no|without|any) (?:(?:rips|tears|creases|creasing|scuffs|holes|stains|scuffs|damage|marks|peeling|cracking)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
+// "No signs of wear and tear" is good news, so don't trip over the "tear".
+const WEAR = / (?:no|without|any|minimal) (?:visible |obvious |real )?(?:signs? of )?(?:wear(?: (?:and|&) tear)?|use)(?= )/g;
+const dropNegated = (t) => t.replace(EITHER, " ").replace(WEAR, " ").replace(/ (?:(?:no|without|any) (?:(?:rips|rip|tears|creases|creasing|scuffs|holes|hole|stains|stain|damage|marks|flaws|peeling|cracking|major|visible|obvious)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
 
 function sizeMatches(size, wanted) {
   const tokens = norm(size).trim().split(/[ /]+/);
@@ -120,7 +126,7 @@ export function priceContext(total, history, now, days = 60) {
 
 /**
  * listing: { id, title, brand, size, condition, price, total, description? }
- * returns: { verdict: "alert" | "maybe" | "skip", score, reasons, ask, price }
+ * returns: { fits (nothing rules it out, whatever the score), verdict: "alert" | "maybe" | "skip", score, reasons, ask, price }
  */
 export function judge(listing, want, history = [], now = Date.now()) {
   const skip = (why) => ({ verdict: "skip", score: 0, reasons: [why], ask: [] });
@@ -185,18 +191,24 @@ export function judge(listing, want, history = [], now = Date.now()) {
 
   const price = priceContext(total, history, now);
   if (!price.ready) reasons.push(`Still learning prices (${price.count} of 20 seen)`);
-  else if (price.lowest) { score += 20; reasons.unshift(`Lowest asking price of ${price.count} similar seen in ${price.daysCovered} days (typical £${price.median.toFixed(2)})`); }
-  else if (price.cheaperShare <= 0.1) { score += 12; reasons.unshift(`Cheaper than ${Math.floor(100 * (1 - price.cheaperShare))}% of ${price.count} similar seen (typical £${price.median.toFixed(2)})`); }
+  else if (price.lowest) { score += 20; reasons.unshift(`Lowest asking price of ${price.count} similar seen in ${price.daysCovered} days`); }
+  else if (price.cheaperShare <= 0.1) { score += 12; reasons.unshift(`Cheaper than ${Math.floor(100 * (1 - price.cheaperShare))}% of ${price.count} similar seen`); }
 
   // A bare listing at a steal price is exactly the kind that goes fast, so look at it now.
   const bare = norm(listing.title).trim().split(" ").length <= 3 && !listing.description;
   if (bare && total <= want.stealTotal) { score += 10; reasons.push("Barely described and very cheap, so be quick"); }
 
   score = Math.max(0, Math.min(100, score));
-  return { verdict: score >= 60 ? "alert" : score >= 35 ? "maybe" : "skip", score, reasons, ask, price };
+  return { fits: true, verdict: score >= 60 ? "alert" : score >= 35 ? "maybe" : "skip", score, reasons, ask, price };
 }
 
 export const sellerQuestion = (ask) => `Hi! I'm interested in this. ${ask.map((q) => q[0].toUpperCase() + q.slice(1) + "?").join(" ")} Thanks!`;
+
+/** "good" and "doubtful" brands are listed per item. Anything else is "unknown". */
+export function brandKind(listing, want) {
+  const brand = norm(listing.brand), known = (list) => has(brand, (list || []).map((b) => norm(b).trim()));
+  return known(want.doubtfulBrands) ? "doubtful" : known(want.goodBrands) ? "good" : "unknown";
+}
 
 /** Resellers relist one text dozens of times. Alert once per title, unless a later one is cheaper. */
 export const sameAs = (l) => `${norm(l.title).trim()}|${(l.size || "").toLowerCase()}`;

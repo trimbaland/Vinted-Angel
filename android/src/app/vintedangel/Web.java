@@ -17,7 +17,7 @@ import java.util.Collections;
 /** Shows only the pages packed inside the app, at a made-up address that never leaves the phone. */
 class Web extends WebViewClient {
     static final String HOME = "https://app.invalid/";
-    private static final long PAUSE = 3000;
+    private static final long PAUSE = 5000;
     private final Context context;
     private final boolean mayFetch;
     private final Runnable crashed;

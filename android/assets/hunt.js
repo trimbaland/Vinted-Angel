@@ -1,6 +1,6 @@
 // One check: reads the searches, opens promising new listings, and reports the best. No Claude involved.
 // Stops for good at the first refusal or human check, and never tries to get around one.
-import { judge, norm, sameAs, sellerQuestion, WANTS, WOMENS } from "./engine.js";
+import { brandKind, DAMAGE, judge, norm, sameAs, sellerQuestion, WANTS, WOMENS } from "./engine.js";
 import { cardsFromHtml, detailsFromHtml, parseCard } from "./parse.js";
 import { isStyleSearch, searchLinks } from "./searches.js";
 
@@ -10,7 +10,7 @@ const words = (list) => (list || []).map((w) => norm(w).trim()).filter(Boolean);
 
 /** What an added item can be. The section is the first part of a listing's own category, checked when it is opened. */
 export const KINDS = {
-  menswear: { label: "Menswear", category: 5, section: "Men", reject: { "a women's listing": WOMENS, "a kids' listing": ["kids", "boys"] } },
+  menswear: { label: "Menswear", category: 5, section: "Men", reject: { "a women's listing": WOMENS, "a kids' listing": ["kids", "boys"], "damaged": DAMAGE } },
   electronics: { label: "Electronics", category: 2994, section: "Electronics", reject: { "not working": ["faulty", "broken", "spares", "spares or repair", "for parts", "parts only", "not working", "doesn t work", "does not work", "won t turn on", "needs repair", "cracked"] } },
   anything: { label: "Anything", reject: {} },
 };
@@ -25,7 +25,7 @@ export function wants(settings = {}) {
   const added = (settings.added || []).map((s) => ({
     ...s, on: s.on !== false, rev: s.rev || 0, base: 45, section: kindOf(s).section, stealTotal: s.maxTotal / 2,
     searches: [{ words: s.words, category: kindOf(s).category }],
-    want: {}, reject: { ...kindOf(s).reject, "on your avoid list": words(s.avoid) }, must: words(s.must),
+    want: {}, reject: { ...kindOf(s).reject, "on your avoid list": words(s.avoid) }, must: words(s.must), mustMatch: words(s.words.split(/\s+/)),
   }));
   return [...builtIn, ...added];
 }
@@ -36,6 +36,7 @@ class Trouble extends Error {}
 export async function check({ settings, state, status, manual, metered, get, save, alert, now = Date.now() }) {
   const hour = new Date(now).getHours();
   if (!manual) {
+    if (now - (status.at || 0) < (settings.every || 10) * 60000 - 45000) return { finds: [] }; // Woken twice in a row.
     if (settings.quiet !== false && hour < 7) return { finds: [] };
     // Each search page is about half a megabyte, so go easy on a mobile allowance.
     if (metered && settings.mobile === false) return { finds: [] };
@@ -57,7 +58,7 @@ export async function check({ settings, state, status, manual, metered, get, sav
   let stopped = "", problem = "", looked = 0;
   try {
     for (const want of list) {
-      const result = await hunt(want, state, read, now);
+      const result = await hunt(want, state, read, now, new Set(settings.blocked));
       looked += result.looked;
       for (const f of result.finds) { state.finds.unshift(f); finds.push(f); }
       state.finds = state.finds.filter((f) => now - f.foundAt < KEEP_FINDS).slice(0, MOST_FINDS);
@@ -76,9 +77,39 @@ export async function check({ settings, state, status, manual, metered, get, sav
   return { finds, stopped };
 }
 
-async function hunt(want, state, read, now) {
+/** Whether every word is there, forgiving a plural on either side. */
+const says = (text, list) => (list || []).every((w) => text.includes(` ${w} `) || text.includes(` ${w}s `) || (w.length > 3 && w.endsWith("s") && text.includes(` ${w.slice(0, -1)} `)));
+const middle = (sorted) => sorted[Math.floor(sorted.length / 2)];
+
+/** What similar items usually go for, at any price and size. Asked once a day, since it moves slowly. */
+async function market(want, mine, read, now) {
+  if (now - (mine.market?.at || 0) < DAY) return;
+  const any = { ...want, maxTotal: 1e5, sizes: [], nearSizes: [] };
+  const cards = cardsFromHtml(await read(searchLinks({ ...want, maxTotal: 0 })[0])).map(parseCard);
+  // Vinted pads its results with loosely related things, which would make the usual price meaningless.
+  const alike = cards.filter((l) => l?.total > 0 && says(norm(`${l.title} ${l.brand}`), want.mustMatch) && judge(l, any).fits).sort((a, b) => a.total - b.total);
+  const brands = {};
+  for (const l of alike) if (l.brand) (brands[norm(l.brand)] ||= []).push(l.total);
+  mine.market = {
+    at: now, count: alike.length, typical: middle(alike)?.total,
+    brands: Object.fromEntries(Object.entries(brands).filter(([, p]) => p.length >= 5).map(([b, p]) => [b, middle(p)])),
+  };
+}
+
+/** The usual price for this brand, or for all similar items when the brand is not one that would sell for less anyway. */
+function usual(l, want, m) {
+  const same = m?.brands?.[norm(l.brand)];
+  if (same) return { price: same, of: l.brand };
+  const kind = brandKind(l, want);
+  if (!(m?.count >= 12) || kind === "doubtful" || (want.brandMatters && kind === "unknown")) return null;
+  return { price: m.typical, of: "similar" };
+}
+const tagClash = (tag, wanted) => tag && wanted && (!tag.includes(wanted) || /faux|imitation|artificial/.test(tag));
+
+async function hunt(want, state, read, now, blocked) {
   let mine = state.wants[want.id] ||= { seen: {}, history: [], told: {} };
-  if ((mine.rev || 0) !== want.rev) { mine.seen = {}; mine.rev = want.rev; } // Changed in the app, so look at everything again.
+  if ((mine.rev || 0) !== want.rev) { mine.seen = {}; mine.rev = want.rev; mine.market = null; }
+  await market(want, mine, read, now); // Changed in the app, so look at everything again.
   const listings = new Map();
   // The first search every time, and the others in turn, to keep the number of pages down.
   const links = searchLinks(want), others = links.slice(1);
@@ -103,15 +134,25 @@ async function hunt(want, state, read, now) {
     const d = detailsFromHtml(body);
     if (!d.section && !d.photos.length) continue; // Not a listing page after all.
     if (want.section && d.section !== want.section) continue; // Such as clothes listed under Women or Kids.
-    const full = { ...l, description: `${d.description} ${d.colour}` };
-    const text = norm(`${l.title} ${l.brand} ${full.description}`);
-    if (want.must?.some((w) => !text.includes(` ${w} `))) continue;
+    if (blocked.has(d.seller)) continue;
+    if (tagClash(d.material, want.tags?.material) || tagClash(d.colour, want.tags?.colour)) continue;
+    const full = { ...l, description: `${d.description} ${d.colour} ${d.material}` };
+    const text = norm(`${l.title} ${l.brand} ${full.description} ${d.path.join(" ")}`);
+    // Searching for a brand means that brand, not "Barbour style" from another one.
+    const named = (want.mustMatch || []).filter((w) => Object.keys(mine.market.brands).some((b) => b.includes(` ${w} `)));
+    if (l.brand && named.length && !named.some((w) => norm(l.brand).includes(` ${w} `))) continue;
+    if (!says(text, want.must) || !says(text, want.mustMatch)) continue;
     const r = judge(full, want, mine.history, now);
     if (r.verdict === "skip" || r.score < WORTH_A_LOOK) continue;
+    const typical = usual(l, want, mine.market), off = typical && l.total < typical.price ? Math.round(100 * (1 - l.total / typical.price)) : 0;
+    const kind = brandKind(l, want), sound = !want.tags || (kind !== "doubtful" && !(want.brandMatters && kind === "unknown") && text.includes(` ${want.tags.material} `));
+    if (off >= 20) { r.score = Math.min(100, r.score + Math.round(off / 3)); r.reasons.unshift(`${off}% below the usual £${typical.price.toFixed(2)} asked for ${typical.of}`); }
+    if (want.tags && d.material) r.reasons.push(`Material tag says ${d.material}`);
     finds.push({
+      seller: d.seller, steal: sound && (off >= 50 || (off >= 30 && l.total <= want.stealTotal) || !!r.price?.lowest),
       id: l.id, url: l.url, title: l.title, brand: l.brand, size: l.size, condition: l.condition, total: l.total, photo: l.photo,
       photos: d.photos.slice(0, 20), description: d.description.slice(0, 600), uploaded: d.uploaded, wantName: want.name, section: want.section || "", foundAt: now,
-      score: r.score, reasons: r.reasons, question: r.ask.length ? sellerQuestion(r.ask) : "",
+      score: r.score, off, reasons: r.reasons, question: r.ask.length ? sellerQuestion(r.ask) : "",
     });
   }
   finds.sort((a, b) => b.score - a.score);

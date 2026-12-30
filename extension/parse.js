@@ -41,6 +41,9 @@ export function detailsFromHtml(page) {
   const text = decode(page.replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, "|")).replace(/[\s|]*\|[\s|]*/g, "|");
   const fact = (name) => new RegExp(`\\|${name}\\|([^|]+)\\|`).exec(text)?.[1] || "";
   const photos = [...new Set(page.match(/https:\/\/images\d*\.vinted\.net\/[^"\\ ]+\/f800\/[^"\\ ]+/g) || [])].map(decode);
-  const section = /breadcrumbs\\?":\[\{\\?"title\\?":\\?"([^"\\]+)/.exec(page)?.[1] || "";
-  return { section, description: meta, colour: fact("Colour").toLowerCase(), uploaded: fact("Uploaded"), photos };
+  // The listing's own place in Vinted, such as Men, Clothing, Outerwear, Jackets.
+  const crumbs = /breadcrumbs\\?":\[([^\]]*)/.exec(page)?.[1] || "";
+  const path = [...crumbs.matchAll(/title\\?":\\?"([^"\\]+)/g)].map((m) => decode(m[1])), section = path[0] || "";
+  const seller = decode(/data-testid="profile-username">([^<]+)</.exec(page)?.[1] || "");
+  return { section, path, seller, description: meta, colour: fact("Colour").toLowerCase(), material: fact("Material").toLowerCase(), uploaded: fact("Uploaded"), photos };
 }

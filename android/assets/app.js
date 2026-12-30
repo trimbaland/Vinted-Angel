@@ -38,19 +38,21 @@ function findCard(f) {
   const urls = f.photos.length ? f.photos : [f.photo];
   const card = el("article", {},
     el("div", { className: "photos" }, ...urls.map((src, i) => el("img", { src, alt: `Photo ${i + 1}`, loading: "lazy", onclick: () => view(urls, i) }))),
-    el("div", { className: "row" }, el("strong", { className: "price" }, `£${f.total.toFixed(2)}`), el("span", { className: "quiet" }, `${f.wantName} · ${ago(f.foundAt)}`)),
+    el("div", { className: "row" }, el("strong", { className: "price" }, `£${f.total.toFixed(2)}`, f.steal && el("span", { className: "steal" }, "Steal")), el("span", { className: "quiet" }, `${f.wantName} · ${ago(f.foundAt)}`)),
     el("h2", {}, f.title),
     el("p", {}, [f.brand, f.size ? `Size ${f.size}` : "No size given", f.condition, `${urls.length} photo${urls.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ")),
+    f.uploaded && el("p", { className: "quiet" }, `Listed ${f.uploaded} when found${f.seller ? `, by ${f.seller}` : ""}`),
     el("details", {}, el("summary", {}, "Why this one"), el("ul", {}, ...f.reasons.map((r) => el("li", {}, r))), f.description && el("p", { className: "quiet" }, f.description)),
     el("div", { className: "row" },
       button("Open on Vinted", () => phone.open(f.url), "main"),
       f.question && button("Copy question", (e) => { phone.copy(f.question); e.target.textContent = "Copied"; }),
-      button("Hide", () => { phone.save("hidden", JSON.stringify([f.id, ...read("hidden", [])].slice(0, 300))); card.remove(); drawn = ""; })));
+      button("Hide", () => { phone.save("hidden", JSON.stringify([f.id, ...read("hidden", [])].slice(0, 300))); card.remove(); drawn = ""; }),
+      f.seller && button("Block seller", () => { const s = settings(); s.blocked = [...new Set([...(s.blocked || []), f.seller])]; saveSettings(s); draw(true); })));
   return card;
 }
 
 function drawFinds() {
-  const hidden = new Set(read("hidden", [])), finds = (read("state", {}).finds || []).filter((f) => !hidden.has(f.id));
+  const hidden = new Set(read("hidden", [])), blocked = new Set(settings().blocked), finds = (read("state", {}).finds || []).filter((f) => !hidden.has(f.id) && !blocked.has(f.seller));
   const busy = phone.isBusy();
   $("page").replaceChildren(
     button(busy ? "Checking…" : "Check now", () => phone.check(), "wide"),
@@ -64,12 +66,15 @@ function drawHunting() {
   const toggle = (key, label, note) => el("label", { className: "toggle" },
     el("input", { type: "checkbox", checked: s[key] !== false, onchange: (e) => { const n = settings(); n[key] = e.target.checked; saveSettings(n); } }),
     el("span", {}, label, el("small", {}, note)));
-  $("page").replaceChildren(
+  $("page").replaceChildren(...[
     ...wants(s).map((w) => el("article", {},
       el("div", { className: "row" }, el("h2", {}, w.name), button("Edit", () => { editing = w; drawHunting(); scrollTo(0, 0); })),
       el("p", {}, w.on ? [`Up to £${w.maxTotal}`, w.section !== "Men" ? w.section || "Anything" : w.sizes.length ? `Size ${w.sizes.join(" or ")}` : "Any size"].join(" · ") : "Paused"), w.on && el("p", { className: "quiet" }, w.conditions.map((c) => c[0].toUpperCase() + c.slice(1)).join(", ")))),
     button("Add something to hunt for", () => { editing = { isNew: true, id: `added-${Date.now()}`, name: "", words: "", kind: "menswear", maxTotal: 20, sizes: [], must: [], avoid: [], conditions: ["new with tags", "new without tags"], on: true }; drawHunting(); scrollTo(0, 0); }, "wide"),
-    el("article", {}, toggle("quiet", "Pause overnight", "No checks from midnight to 7am"), toggle("mobile", "Use mobile data", "About once an hour when you're off Wi-Fi")));
+    el("article", {}, el("h2", {}, "How often to check"), ...[[5, "Every 5 minutes", "Quickest, but Vinted is more likely to refuse"], [10, "Every 10 minutes", "Recommended"], [15, "Every 15 minutes", ""], [30, "Every 30 minutes", ""]].map(([n, label, note]) => el("label", { className: "toggle" },
+      el("input", { type: "radio", name: "every", checked: (s.every || 10) === n, onchange: () => { const c = settings(); c.every = n; saveSettings(c); } }), el("span", {}, label, note && el("small", {}, note))))),
+    (s.blocked || []).length && el("article", {}, el("h2", {}, "Blocked sellers"), ...s.blocked.map((name) => el("div", { className: "row" }, name, button("Unblock", () => { const c = settings(); c.blocked = c.blocked.filter((b) => b !== name); saveSettings(c); drawHunting(); })))),
+    el("article", {}, toggle("quiet", "Pause overnight", "No checks from midnight to 7am"), toggle("mobile", "Use mobile data", "About once an hour when you're off Wi-Fi"))].filter(Boolean));
 }
 
 function drawForm() {
@@ -96,7 +101,7 @@ function drawForm() {
   !builtIn && field("words", "What to search for", w.words, "As you'd type it into Vinted, such as barbour jacket or sony headphones", { required: true }),
   field("maxTotal", "Most you'd pay (£)", w.maxTotal, "Includes Buyer Protection but not postage", { type: "number", min: 1, step: "any", required: true, inputMode: "decimal" }),
   field("sizes", "Sizes", w.sizes.join(", "), "Separate with commas. Leave empty for any size."),
-  !builtIn && field("must", "Must say", w.must.join(", "), "Optional. Skips listings that leave these words out, so use it sparingly."),
+  !builtIn && field("must", "Must say", w.must.join(", "), "Optional extra words. Your search words are always checked."),
   !builtIn && field("avoid", "Must not say", w.avoid.join(", "), "Optional, such as faux or case. Women's and kids' clothes, and faulty electronics, are already left out."),
   el("fieldset", {}, el("legend", {}, "Condition"), ...conditions.map((c) => el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "condition", value: c, checked: w.conditions.includes(c) }), c[0].toUpperCase() + c.slice(1)))),
   el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "on", checked: w.on }), "Hunt for this"),

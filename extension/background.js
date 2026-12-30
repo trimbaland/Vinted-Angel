@@ -4,7 +4,7 @@ import { DEFAULT_SEARCHES } from "./searches.js";
 
 const DEFAULTS = {
   running: false,
-  everyMinutes: 5,
+  everyMinutes: 3,
   phoneTopic: "",
   want: BOMBER,
   searches: DEFAULT_SEARCHES,
@@ -52,6 +52,10 @@ async function results({ cards }, tabId) {
   }
   const now = Date.now(), firstLook = !Object.keys(s.seen).length;
   const listings = [...new Map(cards.map(parseCard).filter(Boolean).map((l) => [l.id, l])).values()];
+  // Links but no readable prices means Vinted changed its layout. Say so, and keep a sample to fix it with.
+  const readable = listings.filter((l) => l.total > 0).length;
+  await save({ lastRead: { readable, links: cards.length, at: now }, sample: cards.slice(0, 5).map((c) => c.label),
+    ...(readable < listings.length / 2 || !listings.length ? { problem: "I can't read Vinted's page properly. Press Copy details and send them to Claude." } : {}) });
   for (const l of listings.filter((l) => !s.seen[l.id])) {
     s.seen[l.id] = now;
     const r = judge(l, s.want, s.history, now);

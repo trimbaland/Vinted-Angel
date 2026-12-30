@@ -27,14 +27,14 @@ export const BOMBER = {
     "wrong colour": ["brown", "tan", "navy", "blue", "red", "green", "burgundy", "beige", "cream", "white", "grey"],
     "wrong cut": ["cropped", "crop", "longline", "trench", "coat", "gilet", "waistcoat", "blazer"],
     "not a men's jacket": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "trousers", "shoes", "boots", "bag", "gloves"],
-    "damaged": ["peeling", "cracked", "ripped", "torn", "faulty", "damaged"],
+    "damaged": ["peeling", "cracked", "cracking", "ripped", "rips", "rip", "torn", "tears", "tear", "scuffed", "stained", "holes", "faulty", "damaged", "broken", "doesn t work", "needs repair"],
   },
   // Mostly sell synthetic "leather". Not a rejection, because each has sold real leather too.
   doubtfulBrands: ["boohoo", "boohooman", "shein", "h&m", "zara", "primark", "asos", "bershka", "pull&bear", "new look", "river island", "topman"],
 };
 
 // "not faux leather" is a claim of real leather, so drop negated phrases before looking for bad words.
-const dropNegated = (t) => t.replace(/ (?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|ripped|torn|damaged|faulty)(?= )/g, " ");
+const dropNegated = (t) => t.replace(/ (?:(?:no|without|any) (?:(?:rips|tears|holes|stains|scuffs|damage|marks|peeling|cracking)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
 
 function sizeMatches(size, wanted) {
   const tokens = norm(size).trim().split(/[ /]+/);
@@ -94,6 +94,7 @@ export function judge(listing, want, history = [], now = Date.now()) {
   if (has(text, want.want.style)) { score += 15; reasons.push("Listed as a bomber style"); }
   else reasons.push("Style not stated, so look at the photo");
   if (has(text, want.want.colour)) score += 5;
+  else { reasons.push("Colour not stated, so look at the photo"); }
 
   if (condition.startsWith("new")) { score += 15; reasons.push(`Condition: ${condition}`); }
   else if (condition) { score += 8; reasons.push(`Condition: ${condition}`); }
@@ -121,3 +122,6 @@ export function judge(listing, want, history = [], now = Date.now()) {
 }
 
 export const sellerQuestion = (ask) => `Hi! I'm interested in this. ${ask.map((q) => q[0].toUpperCase() + q.slice(1) + "?").join(" ")} Thanks!`;
+
+/** Resellers relist one text dozens of times. Alert once per title, unless a later one is cheaper. */
+export const sameAs = (l) => `${norm(l.title).trim()}|${(l.size || "").toLowerCase()}`;

@@ -1,6 +1,6 @@
 # Vinted Angel
 
-A browser extension that watches Vinted searches, judges each new listing, and alerts your phone when one looks like a steal. It never buys, messages or likes anything.
+Watches Vinted searches, judges each new listing, and tells you when one looks like a steal. It runs in the cloud or as a browser extension. It never buys, messages or likes anything.
 
 ## How it judges
 
@@ -17,13 +17,19 @@ Running this breaks Vinted's terms (UK version in force since 8 October 2026). T
 
 The watcher is off until you press Start. It never touches your account, looks once every few minutes, and stops if Vinted shows a check or an empty page. That does not make it permitted.
 
-It has only been tested on a stand-in page, not on Vinted itself, so the page reading in `reader.js` and `parse.js` may need fixing.
+The cloud version has read real Vinted pages. The browser version has only been run on a stand-in page.
 
-## Install
+## Cloud version
+
+`node cloud/hunt.mjs state.json` does one look without a browser: it reads both searches, opens up to 8 promising new listings, checks their descriptions for damage, and prints the finds with photo links. It remembers what it has seen in the state file. It stops at the first refusal or human check.
+
+GitHub Actions is not a home for this: GitHub's terms limit it to building and testing software.
+
+## Install the browser version
 
 1. Download this repository and unzip it.
 2. In Chrome on a computer, open `chrome://extensions`, turn on Developer mode, choose Load unpacked, and pick the `extension` folder.
-3. Install the ntfy app on your phone. Copy the topic from the extension's settings, subscribe to it in ntfy, and send a test alert.
+3. Install the ntfy app on your phone. Copy the topic from the extension's settings, press Save, subscribe to it in ntfy, and send a test alert.
 4. Press Start. The computer must be on with Chrome open.
 
 ## Test

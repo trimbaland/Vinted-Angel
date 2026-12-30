@@ -35,3 +35,8 @@ test("price claims wait for 20 comparable listings", () => {
   const p = priceContext(5, hist(Array.from({ length: 25 }, (_, i) => 10 + i)), now);
   assert.equal(p.lowest, true); assert.equal(p.median, 22);
 });
+test("damage admitted in the description rules it out, and 'no rips or tears' does not", () => {
+  assert.equal(v({ total: 7, description: "very scuffed, some rips and tears and zip doesn't work" }), "skip");
+  assert.notEqual(v({ total: 7, description: "Great condition, no rips or tears" }), "skip");
+  assert.notEqual(v({ total: 7, description: "without any holes" }), "skip");
+});

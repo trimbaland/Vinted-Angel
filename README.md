@@ -13,7 +13,11 @@ It reads text, not photos. It cannot confirm that leather is genuine.
 
 ## Risk
 
-Vinted has no public search API. Third-party summaries of its terms say unauthorised bots and scraping are prohibited, and blocking is a possible consequence. Run it in a browser profile that is not signed in to Vinted. It looks once every few minutes and stops if Vinted shows a check or an empty page.
+Running this breaks Vinted's terms (UK version in force since 8 October 2026). They ban "any kind of external software tools", including bots and scraping programs, and separately ban screen scraping, unless Vinted has allowed it. Vinted can block accounts for violations. It has no public search API.
+
+The watcher is off until you press Start. It never touches your account, looks once every few minutes, and stops if Vinted shows a check or an empty page. That does not make it permitted.
+
+It has only been tested on a stand-in page, not on Vinted itself, so the page reading in `reader.js` and `parse.js` may need fixing.
 
 ## Install
 

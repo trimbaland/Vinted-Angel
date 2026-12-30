@@ -21,7 +21,7 @@ The cloud version has read real Vinted pages. The browser version has only been 
 
 ## Cloud version
 
-`node cloud/hunt.mjs state.json` does one look without a browser: it reads both searches, opens up to 8 promising new listings, checks their descriptions for damage, and prints the finds with photo links. It remembers what it has seen in the state file. It stops at the first refusal or human check.
+`node cloud/hunt.mjs state.json` does one look without a browser: it reads both searches, opens up to 12 promising new listings, checks their descriptions for damage, and prints at most 3 finds, each with one sheet of photos (needs ImageMagick). It remembers what it has seen in the state file. It stops at the first refusal or human check.
 
 GitHub Actions is not a home for this: GitHub's terms limit it to building and testing software.
 

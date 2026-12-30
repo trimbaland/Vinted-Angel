@@ -15,6 +15,8 @@ export const BOMBER = {
   stealTotal: 8,
   sizes: ["M"], // Empty means any size, and the alert says so.
   nearSizes: ["L", "42"], // A 42 chest is an L in some brands. Kept, but flagged to measure.
+  // Laid flat, in cm. Estimates for a 42 chest, short, fitted. Checked only when the seller writes them down.
+  fit: { chest: [51, 59], length: [58, 73] },
   conditions: ["new with tags", "new without tags", "very good"],
   want: {
     material: ["real leather", "genuine leather", "100% leather", "lambskin", "sheepskin", "cowhide", "nappa", "lamb leather", "leather"],
@@ -25,8 +27,10 @@ export const BOMBER = {
   reject: {
     "not real leather": ["faux", "fake", "pu", "pleather", "vegan", "leatherette", "imitation", "synthetic", "polyurethane", "leather look", "leather effect", "leather style", "eco leather", "bonded leather"],
     "wrong colour": ["brown", "tan", "navy", "blue", "red", "green", "burgundy", "beige", "cream", "white", "grey"],
-    "wrong cut": ["cropped", "crop", "longline", "trench", "coat", "gilet", "waistcoat", "blazer"],
+    "wrong cut": ["longer cut", "cropped", "crop", "longline", "trench", "coat", "gilet", "waistcoat", "blazer"],
     "not a men's jacket": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "trousers", "shoes", "boots", "bag", "gloves"],
+    // This reseller floods both searches with roomy jackets, and some hide holes. Not worth the credit to look at.
+    "bulk reseller": ["over 100 new leather jackets listed everyday"],
     "damaged": ["peeling", "cracked", "cracking", "ripped", "rips", "rip", "torn", "tears", "tear", "scuffed", "stained", "holes", "faulty", "damaged", "broken", "doesn t work", "needs repair"],
   },
   // Mostly sell synthetic "leather". Not a rejection, because each has sold real leather too.
@@ -39,6 +43,17 @@ const dropNegated = (t) => t.replace(/ (?:(?:no|without|any) (?:(?:rips|tears|ho
 function sizeMatches(size, wanted) {
   const tokens = norm(size).trim().split(/[ /]+/);
   return wanted.some((w) => tokens.includes(w.toLowerCase()));
+}
+
+/** Reads "Pit to pit: 54 cm" or "length 27 inches" and returns cm. */
+export function measurements(text = "") {
+  const read = (label) => {
+    const m = new RegExp(`(?:${label})[^\\d]{0,20}(\\d{2,3}(?:\\.\\d+)?)\\s*(cm|inch|inches|in\\b|")?`, "i").exec(text);
+    if (!m) return undefined;
+    const n = Number(m[1]), inches = m[2] ? !/cm/i.test(m[2]) : n < 40;
+    return Math.round(inches ? n * 2.54 : n);
+  };
+  return { chest: read("pit\\s*-?\\s*to\\s*-?\\s*pit|p2p|ptp"), length: read("shoulder\\s*to\\s*hem|back\\s*length|(?<!sleeve )(?<!arm )\\blength") };
 }
 
 /** Compares a price with everything similar seen in the last `days` days. */
@@ -79,6 +94,12 @@ export function judge(listing, want, history = [], now = Date.now()) {
   const near = listing.size && !exact && sizeMatches(listing.size, want.nearSizes || []);
   if (listing.size && want.sizes.length && !exact && !near) return skip(`size ${listing.size}`);
 
+  const flat = measurements(listing.description);
+  for (const part of ["chest", "length"]) {
+    const [min, max] = want.fit?.[part] || [0, Infinity];
+    if (flat[part] && (flat[part] < min || flat[part] > max)) return skip(`${part} measures ${flat[part]}cm`);
+  }
+
   const reasons = [], ask = [];
   let score = 0;
 
@@ -103,7 +124,8 @@ export function judge(listing, want, history = [], now = Date.now()) {
   else if (near) reasons.push(`Size ${listing.size}, not your usual, so check the measurements`);
   else if (exact) { score += 10; reasons.push(`Your size (${listing.size})`); }
   else ask.push("what size is it");
-  ask.push("what are the pit-to-pit and back length measurements");
+  if (flat.chest && flat.length) { score += 10; reasons.push(`Measures ${flat.chest}cm pit to pit, ${flat.length}cm long`); }
+  else ask.push("what are the pit-to-pit and back length measurements");
 
   if (total <= want.stealTotal) score += 25;
   else score += Math.round(20 * (want.maxTotal - total) / (want.maxTotal - want.stealTotal));

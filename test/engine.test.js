@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BOMBER, judge, priceContext, sellerQuestion } from "../extension/engine.js";
+import { BOMBER, judge, measurements, priceContext, sellerQuestion } from "../extension/engine.js";
 const now = Date.parse("2026-12-30T09:00:00Z");
 const L = (o) => ({ id: "1", title: "Leather bomber jacket black", brand: "", size: "M", condition: "Very good", price: 10, total: 11.2, ...o });
 const hist = (prices) => prices.map((total, i) => ({ total, seenAt: now - i * 86400000 }));
@@ -39,4 +39,11 @@ test("damage admitted in the description rules it out, and 'no rips or tears' do
   assert.equal(v({ total: 7, description: "very scuffed, some rips and tears and zip doesn't work" }), "skip");
   assert.notEqual(v({ total: 7, description: "Great condition, no rips or tears" }), "skip");
   assert.notEqual(v({ total: 7, description: "without any holes" }), "skip");
+});
+test("written measurements are read in cm or inches, and sleeve length is not mistaken for body length", () => {
+  assert.deepEqual(measurements("Pit to pit: 54 Cm • shoulder to Hem: 81 cm • Sleeve length: 64 Cm"), { chest: 54, length: 81 });
+  assert.deepEqual(measurements('p2p 22" length 26 inches'), { chest: 56, length: 66 });
+  assert.deepEqual(measurements("Sleeve length: 64 cm"), { chest: undefined, length: undefined });
+  assert.equal(v({ description: "Pit to pit: 54 cm shoulder to hem: 81 cm" }), "skip");
+  assert.notEqual(v({ description: "Pit to pit 55cm, length 66cm" }), "skip");
 });

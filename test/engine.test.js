@@ -51,9 +51,15 @@ const boot = (o) => judge({ id: "2", title: "Chelsea boots", brand: "Marks & Spe
 test("boots: a barely described M&S pair alerts, wrong sizes and suede do not", () => {
   assert.equal(boot({}).verdict, "alert");
   for (const o of [{ size: "7.5" }, { size: "8" }, { title: "Black suede chelsea boots" }, { title: "Ladies chelsea boots" }]) assert.equal(boot(o).verdict, "skip", JSON.stringify(o));
-  assert.match(sellerQuestion(boot({}).ask), /soles/);
+  assert.match(sellerQuestion(boot({}).ask), /creases/);
 });
 test("a bare title in the right category counts as the right style", () => {
   assert.equal(boot({ title: "Boots", inCategory: true, total: 5 }).verdict, "alert");
   assert.ok(boot({ title: "Boots", inCategory: true }).score > boot({ title: "Boots" }).score);
+});
+test("boots: creases rule a pair out, and quality brands and thick soles rank higher", () => {
+  assert.equal(boot({ description: "Worn a few times hence the crease" }).verdict, "skip");
+  assert.notEqual(boot({ description: "No creases, worn once" }).verdict, "skip");
+  assert.ok(boot({ brand: "Dr. Martens", description: "chunky sole" }).score > boot({ brand: "Dr. Martens", description: "nice pair" }).score);
+  assert.ok(boot({}).score > boot({ brand: "Fabulous" }).score);
 });

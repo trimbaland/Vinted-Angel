@@ -35,6 +35,7 @@ export const BOMBER = {
     "not a men's jacket": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "trousers", "shoes", "boots", "bag", "gloves"],
     // This reseller floods both searches with roomy jackets, and some hide holes. Not worth the credit to look at.
     "bulk reseller": ["over 100 new leather jackets listed everyday"],
+    "brown, not black": ["dark brown", "chocolate"], // Applies even when the colour tag also lists black.
     "damaged": ["peeling", "cracked", "cracking", "ripped", "rips", "rip", "torn", "tears", "tear", "scuffed", "stained", "holes", "faulty", "damaged", "broken", "doesn t work", "needs repair"],
   },
   // Mostly sell synthetic "leather". Not a rejection, because each has sold real leather too.
@@ -44,9 +45,9 @@ export const BOMBER = {
 export const CHELSEA_BOOTS = {
   id: "black-chelsea-boots",
   name: "Black leather Chelsea boots",
-  searches: [{ words: "leather", category: 2661 /* Men > Boots > Chelsea and slip-on */ }, { words: "marks spencer", category: 2661 }],
+  searches: [{ words: "leather", category: 2661 /* Men > Boots > Chelsea and slip-on */ }, ...["marks spencer", "dr martens", "clarks"].map((words) => ({ words, category: 2661 }))],
   styleName: "Chelsea boot",
-  measure: "how worn are the soles and heels, and is there any cracking in the leather",
+  measure: "have they been worn, are there any creases, and how thick is the sole",
   maxTotal: 20,
   stealTotal: 10,
   sizes: ["7"],
@@ -63,17 +64,21 @@ export const CHELSEA_BOOTS = {
     "not smooth leather": ["suede", "nubuck", "patent", "rubber", "wellies", "wellington"],
     "wrong colour": BOMBER.reject["wrong colour"],
     "not men's": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "junior"],
+    "brown, not black": BOMBER.reject["brown, not black"],
     "work boots": ["steel toe", "safety"],
     "damaged": [...BOMBER.reject.damaged, "worn out", "split", "sole coming"],
+    "not like new": ["crease", "creases", "creased", "creasing", "scuffs", "scuff", "well worn", "worn a few times", "worn a handful of times", "signs of wear", "wear and tear"],
   },
   doubtfulBrands: [...BOMBER.doubtfulBrands, "next", "burton", "george", "f&f", "matalan", "everything 5 pounds"],
-  goodBrands: ["marks & spencer", "m&s", "m&s collection", "autograph", "clarks", "loake", "barker", "grenson", "church s", "cheaney", "crockett & jones", "r.m. williams", "r.m.williams", "rm williams", "oliver sweeney", "russell & bromley", "jones bootmaker", "john white", "hudson", "h by hudson", "dr. martens", "blundstone", "charles tyrwhitt", "reiss", "ted baker", "kurt geiger", "base london", "samuel windsor"],
+  goodBrands: ["marks & spencer", "m&s", "m&s collection", "autograph", "clarks", "loake", "barker", "grenson", "church s", "cheaney", "crockett & jones", "r.m. williams", "r.m.williams", "rm williams", "tricker s", "trickers", "sanders", "solovair", "oliver sweeney", "russell & bromley", "jones bootmaker", "john white", "hudson", "h by hudson", "dr. martens", "dr martens", "doc martens", "blundstone", "timberland", "red wing", "ecco", "charles tyrwhitt"],
+  brandMatters: true, // Unknown brands need to be new, or otherwise strong, to be shown.
+  bonus: { words: ["chunky", "thick sole", "thick soles", "chunky sole", "lug sole", "commando", "commando sole", "cleated", "platform", "bouncing soles", "air wair", "airwair"], why: "Mentions a thicker sole" },
 };
 
 export const WANTS = [BOMBER, CHELSEA_BOOTS];
 
 // "not faux leather" is a claim of real leather, so drop negated phrases before looking for bad words.
-const dropNegated = (t) => t.replace(/ (?:(?:no|without|any) (?:(?:rips|tears|holes|stains|scuffs|damage|marks|peeling|cracking)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
+const dropNegated = (t) => t.replace(/ (?:(?:no|without|any) (?:(?:rips|tears|creases|creasing|scuffs|holes|stains|scuffs|damage|marks|peeling|cracking)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
 
 function sizeMatches(size, wanted) {
   const tokens = norm(size).trim().split(/[ /]+/);
@@ -147,7 +152,9 @@ export function judge(listing, want, history = [], now = Date.now()) {
   if (has(norm(listing.brand), want.doubtfulBrands.map((b) => norm(b).trim()))) {
     score -= 15; reasons.push(`${listing.brand} is often synthetic, so check the label`);
   }
-  if (has(`${norm(listing.brand)}${text}`, want.goodBrands || [])) { score += 12; reasons.push("A brand known for decent leather"); }
+  if (has(`${norm(listing.brand)}${text}`, want.goodBrands || [])) { score += 12; reasons.push("A brand known for lasting"); }
+  else if (want.brandMatters) { score -= 15; reasons.push("Not a brand on your quality list"); }
+  if (has(text, want.bonus?.words || [])) { score += 10; reasons.push(want.bonus.why); }
   if (listing.inCategory || has(text, want.want.style)) { score += 15; reasons.push(`Listed as a ${want.styleName}`); }
   else reasons.push("Style not stated, so look at the photo");
   if (has(text, want.want.colour)) score += 5;

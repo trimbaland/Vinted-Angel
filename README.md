@@ -31,7 +31,7 @@ GitHub Actions is not a home for this: GitHub's terms limit it to building and t
 
 ## Android app
 
-`android/` is a small app that hunts on the phone itself, with no server and no Claude credit. It checks about every 10 minutes by default (5, 15 or 30 in the app). It compares prices with a daily look at what similar items go for, reads Vinted's own material and colour tags, lets you block sellers, and can keep clothes and shoes to a list of brands. It uses the same filters, can hunt for extra menswear, electronics or anything else added on screen, and shows each find's photos. Each check reads one or two search pages per item and opens at most 5 new listings per item. It switches itself off if Vinted refuses a page or shows a human check.
+`android/` is a small app that hunts on the phone itself, with no server and no Claude credit. It checks about every 10 minutes by default (5, 15 or 30 in the app). It compares prices with a daily look at what similar items go for, reads Vinted's own material and colour tags, lets you block sellers, can keep clothes and shoes to a list of brands, walks through everything in budget once a day to catch price cuts, saves ordinary finds for an evening roundup, and watches saved listings. It uses the same filters, can hunt for extra menswear, electronics or anything else added on screen, and shows each find's photos. Each check reads one or two search pages per item and opens at most 5 new listings per item. It switches itself off if Vinted refuses a page or shows a human check.
 
 Build it with `android/build.sh out.apk` (needs JDK 17+, Android build-tools 35.0.0 and platform 35). The signing key is kept out of this repository.
 

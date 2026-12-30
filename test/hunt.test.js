@@ -15,10 +15,11 @@ const noon = new Date(2026, 5, 1, 12).getTime();
 const off = { items: { "black-leather-bomber": { on: false }, "black-chelsea-boots": { on: false } } };
 const barbour = { ...off, added: [{ id: "a", name: "Barbour", words: "barbour", maxTotal: 20, sizes: ["M"], must: ["wax"], avoid: ["Ripped"], conditions: ["very good"] }] };
 async function run(over, answers) {
-  const saved = {}, alerts = [], asked = [];
-  const r = await check({ settings: barbour, state: {}, status: {}, manual: false, metered: false, now: noon, save: (k, v) => { saved[k] = v; }, alert: (f) => alerts.push(f),
-    get: async (url) => { asked.push(url); const a = answers(url); return typeof a === "number" ? { code: a, body: "" } : { code: 200, body: a }; }, ...over });
-  return { ...r, saved, alerts, asked };
+  const saved = {}, alerts = [], asked = [], notices = [], roundups = [];
+  over = { ...over, settings: { roundup: false, ...(over.settings || barbour) } };
+  const r = await check({ settings: barbour, state: {}, status: {}, manual: false, metered: false, now: noon, save: (k, v) => { saved[k] = v; }, alert: (f) => alerts.push(f), notice: (n) => notices.push(n), roundup: (l) => roundups.push(l),
+    get: async (url) => { asked.push(url); const a = answers(url); return typeof a === "number" ? { code: a, body: "" } : { code: 200, body: a }; }, ...over, state: structuredClone(over.state || {}) });
+  return { ...r, saved, alerts, asked, notices, roundups };
 }
 const shop = (url) => url.includes("/catalog") ? card(1, "Barbour jacket, brand: Barbour, condition: Very good, size: M, 5.00 £, 5.95 £") + card(2, "Barbour ripped, brand: Barbour, condition: Very good, size: M, 5.00 £, 5.95 £")
   + card(3, "Barbour coat, brand: Barbour, condition: Very good, size: XL, 5.00 £, 5.95 £") + card(4, "Barbour top, brand: Barbour, condition: Very good, size: M, 5.00 £, 5.95 £")
@@ -27,7 +28,7 @@ const shop = (url) => url.includes("/catalog") ? card(1, "Barbour jacket, brand:
 test("an added item alerts once, and respects size, must say and must not say", async () => {
   const first = await run({}, shop);
   assert.deepEqual(first.alerts.map((f) => f.id), ["1"]);
-  assert.equal(first.asked.length, 4); // The daily price look, one search, and the two listings that could fit.
+  assert.equal(first.asked.length, 5); // The daily price look, one search, one page of the sweep, and the two listings that could fit.
   const again = await run({ state: first.saved.state, now: noon + 300000 }, shop);
   assert.equal(again.alerts.length, 0);
   assert.equal(again.asked.length, 1);
@@ -43,7 +44,7 @@ test("stops at a refusal or an unreadable page, not at no results or a lost conn
 test("rests overnight and goes easy on mobile data", async () => {
   assert.equal((await run({ now: new Date(2026, 5, 1, 3).getTime() }, shop)).asked.length, 0);
   assert.equal((await run({ metered: true, status: { at: noon - 60000 } }, shop)).asked.length, 0);
-  assert.equal((await run({ manual: true, metered: true, status: { at: noon - 60000 } }, shop)).asked.length, 4);
+  assert.equal((await run({ manual: true, metered: true, status: { at: noon - 60000 } }, shop)).asked.length, 5);
 });
 
 test("menswear leaves out women's listings, and electronics are allowed", async () => {
@@ -52,7 +53,7 @@ test("menswear leaves out women's listings, and electronics are allowed", async 
     (url) => url.includes("/catalog") ? items(["Ladies coat", "Woman's coat", "Coat for men and women", "Plain coat"]) : page(sections, "Nice"));
   assert.deepEqual((await hunt("menswear", "Men")).alerts.map((f) => f.id).sort(), ["3", "4"]);
   assert.equal((await hunt("menswear", "Women")).alerts.length, 0);
-  assert.equal((await hunt("electronics", "Electronics")).alerts.length, 2);
+  assert.equal((await hunt("electronics", "Electronics")).alerts.length, 4);
   assert.equal((await hunt("electronics", "Men")).alerts.length, 0);
 });
 test("drops women's finds saved by the first version", async () => {
@@ -107,4 +108,61 @@ test("keeps clothes to the chosen brands, and marks listings with no brand", asy
   assert.equal(waiting(await hunt({ unbranded: false })), "1,4,5");
   assert.equal(waiting(await hunt({}, { anyBrand: true })), "1,2,3,4,5");
   assert.equal(waiting(await hunt({}, { kind: "electronics" })), "1,2,3,4,5");
+});
+
+test("a reduced listing is judged again, and the first versions' memory still works", async () => {
+  const priced = (p) => (url) => url.includes("/catalog") ? card(1, `Barbour coat, brand: Barbour, condition: Very good, size: M, ${p}.00 £, ${p}.00 £`) : page("Men", "Lovely wax jacket");
+  const first = await run({}, priced(18));
+  assert.equal(first.alerts.length, 1);
+  const same = await run({ state: first.saved.state, now: noon + 6e5 }, priced(18));
+  assert.equal(same.alerts.length, 0);
+  const cut = await run({ state: same.saved.state, now: noon + 12e5 }, priced(8));
+  assert.equal(cut.alerts[0].cut, 18);
+  assert.equal(cut.saved.state.finds.length, 1);
+  const old = await run({ state: { wants: { a: { seen: { 1: noon }, history: [], told: {} } } } }, priced(8));
+  assert.equal(old.alerts.length, 0);
+  assert.deepEqual(old.saved.state.wants.a.seen[1], [noon, 8]);
+});
+test("the sweep walks up through the prices, then rests", async () => {
+  const many = (from) => Array.from({ length: 96 }, (_, i) => card(1000 + from * 100 + i, `Hat, brand: X, condition: Good, ${from + 1}.00 £, ${from + 2}.00 £`)).join("");
+  let state = {}; const pages = [];
+  for (let i = 0; i < 50; i++) {
+    const r = await run({ state, now: noon + i * 6e5 }, (url) => many(Number(/price_from=(\d+)/.exec(url)?.[1] || 0)));
+    state = r.saved.state; pages.push(...r.asked.filter((u) => u.includes("low_to_high")));
+  }
+  assert.equal(pages.length, 20);
+  assert.ok(pages[19].includes("price_from=19"));
+});
+test("ordinary finds wait for one evening roundup", async () => {
+  const on = { ...barbour, roundup: true }, at = (h) => new Date(2026, 5, 1, h).getTime();
+  const day = await run({ settings: on }, shop);
+  assert.equal(day.alerts.length, 0);
+  assert.equal(day.saved.state.finds[0].pending, true);
+  const eve = await run({ settings: on, state: day.saved.state, now: at(19) }, () => 598); // Even with no connection.
+  assert.equal(eve.roundups[0].length, 1);
+  assert.equal((await run({ settings: on, state: eve.saved.state, now: at(20) }, shop)).roundups.length, 0);
+});
+test("watches saved listings for price cuts and sales", async () => {
+  const saved = [{ id: "7", url: "https://www.vinted.co.uk/items/7", title: "Coat", total: 20 }];
+  const item = (price, more = "") => (url) => url.includes("/catalog") ? 'x\\"total_entries\\":0,' : `<meta property="og:title" content="Coat | Vinted"/><button aria-label="£${price} includes Vinted fee">${more}`;
+  const go = (state, hours, answer) => run({ saved, state, now: noon + hours * 36e5 }, answer);
+  const same = await go({}, 0, item("20.00"));
+  assert.equal(same.notices.length, 0);
+  const cut = await go(same.saved.state, 3, item("15.00"));
+  assert.equal(cut.notices[0].heading, "Price cut: £20.00 to £15.00");
+  const soon = await go(cut.saved.state, 4, item("10.00"));
+  assert.equal(soon.notices.length, 0); // Too soon to look again.
+  const sold = await go(soon.saved.state, 6, item("15.00", '\\"is_closed\\":true'));
+  assert.match(sold.notices[0].heading, /^Sold/);
+  assert.equal((await go(sold.saved.state, 9, (url) => url.includes("/items/") ? 404 : item("1.00")(url))).notices.length, 0); // Already told.
+  assert.match((await go(cut.saved.state, 9, (url) => url.includes("/items/") ? 404 : 'x\\"total_entries\\":0,')).notices[0].heading, /No longer/);
+});
+
+test("an old steal waits for the roundup, a new one doesn't", async () => {
+  const hunt = (uploaded) => run({ settings: { items: { ...off.items, "black-leather-bomber": {} }, roundup: true } }, (url) =>
+    url.includes("/catalog") ? card(1, "Leather jacket, condition: Very good, size: M, 5.00 £, 5.95 £") : `${page("Men", "Nice")}<i>Material</i><i>Leather</i><i>Uploaded</i><i>${uploaded}</i>`);
+  assert.equal((await hunt("3 minutes ago")).alerts.length, 1);
+  const old = await hunt("a year ago");
+  assert.equal(old.alerts.length, 0);
+  assert.equal(old.saved.state.finds.length, 1);
 });

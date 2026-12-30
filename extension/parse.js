@@ -45,5 +45,7 @@ export function detailsFromHtml(page) {
   const crumbs = /breadcrumbs\\?":\[([^\]]*)/.exec(page)?.[1] || "";
   const path = [...crumbs.matchAll(/title\\?":\\?"([^"\\]+)/g)].map((m) => decode(m[1])), section = path[0] || "";
   const seller = decode(/data-testid="profile-username">([^<]+)</.exec(page)?.[1] || "");
-  return { section, path, seller, description: meta, colour: fact("Colour").toLowerCase(), material: fact("Material").toLowerCase(), uploaded: fact("Uploaded"), photos };
+  const total = /aria-label="£([\d.,]+) includes/.exec(page)?.[1], flag = (name) => new RegExp(`"?${name}\\\\?":true`).test(page);
+  const title = decode(/property="og:title" content="([^"]*)"/.exec(page)?.[1] || "").replace(/ \| Vinted$/, "");
+  return { title, total: total && money(total), sold: flag("is_closed"), reserved: flag("is_reserved"), size: fact("Size"), brand: fact("Brand"), condition: fact("Condition").toLowerCase(), section, path, seller, description: meta, colour: fact("Colour").toLowerCase(), material: fact("Material").toLowerCase(), uploaded: fact("Uploaded"), photos };
 }

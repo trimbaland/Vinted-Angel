@@ -15,6 +15,7 @@ const ago = (t) => {
 };
 const list = (s) => s.split(",").map((w) => w.trim()).filter(Boolean);
 
+const TABS = ["finds", "saved", "hunting"];
 let tab = "finds", editing = null, drawn = "";
 const settings = () => read("settings", {});
 const saveSettings = (s) => phone.save("settings", JSON.stringify(s));
@@ -31,20 +32,44 @@ function drawTop() {
     on && !phone.alertsAllowed() && el("div", { className: "notice" }, el("p", {}, "Notifications are blocked, so you won't hear about finds."), button("Fix", () => phone.fixAlerts())),
     on && !phone.batteryAllowed() && el("div", { className: "notice" }, el("p", {}, "Android may delay checks to save battery."), button("Allow", () => phone.fixBattery())),
   ].filter(Boolean));
-  for (const t of ["finds", "hunting"]) $(`tab-${t}`).setAttribute("aria-current", t === tab);
+  for (const t of TABS) $(`tab-${t}`).setAttribute("aria-current", t === tab);
+}
+
+const saved = () => read("saved", []);
+const setSaved = (items) => phone.save("saved", JSON.stringify(items.slice(0, 50)));
+const isSaved = (id) => saved().some((s) => s.id === id);
+const save = ({ id, url, title, brand, size, condition, total, photo, photos }) => { if (!isSaved(id)) setSaved([{ id, url, title, brand, size, condition, total, photo: photos?.[0] || photo, at: Date.now() }, ...saved()]); };
+
+function savedCard(s) {
+  const w = (read("state", {}).watch || {})[s.id] || {}, item = { ...s, ...Object.fromEntries(Object.entries(w).filter(([, v]) => v)) }, first = w.first ?? s.total;
+  const news = w.over === "sold" ? "Sold" : w.over === "gone" ? "No longer on Vinted" : w.reserved ? "Reserved for someone" : item.total < first ? `Down from £${first.toFixed(2)}` : "";
+  const card = el("article", { className: "saved" },
+    el("div", { className: "pair" }, item.photo && el("img", { src: item.photo, alt: "" }), el("div", {},
+      el("strong", { className: "price" }, item.total ? `£${item.total.toFixed(2)}` : "", news && el("span", { className: "steal" }, news)),
+      el("h2", {}, item.title || "Shared listing"),
+      el("p", {}, [item.brand, item.size && `Size ${item.size}`, item.condition].filter(Boolean).join(" · ")),
+      el("p", { className: "quiet" }, w.at ? `Checked ${ago(w.at)}` : "Details appear after the next check"))),
+    el("div", { className: "row" }, button("Open on Vinted", () => phone.open(s.url), "main"), button("Remove", () => { setSaved(saved().filter((x) => x.id !== s.id)); card.remove(); if (!saved().length) draw(true); })));
+  return card;
+}
+
+function drawSaved() {
+  const items = saved();
+  $("page").replaceChildren(...(items.length ? items.map(savedCard) : [el("p", { className: "empty" }, "Nothing saved yet. Tap Save on a find, or press Share on any listing in the Vinted app and pick Vinted Angel. You'll hear if it gets cheaper or sells.")]));
 }
 
 function findCard(f) {
   const urls = f.photos.length ? f.photos : [f.photo];
   const card = el("article", {},
     el("div", { className: "photos" }, ...urls.map((src, i) => el("img", { src, alt: `Photo ${i + 1}`, loading: "lazy", onclick: () => view(urls, i) }))),
-    el("div", { className: "row" }, el("strong", { className: "price" }, `£${f.total.toFixed(2)}`, f.steal && el("span", { className: "steal" }, "Steal")), el("span", { className: "quiet" }, `${f.wantName} · ${ago(f.foundAt)}`)),
+    el("div", { className: "row" }, el("strong", { className: "price" }, `£${f.total.toFixed(2)}`, f.steal && el("span", { className: "steal" }, "Steal"), f.cut && el("span", { className: "steal" }, `Was £${f.cut.toFixed(2)}`)), el("span", { className: "quiet" }, `${f.wantName} · ${ago(f.foundAt)}`)),
     el("h2", {}, f.title),
     el("p", {}, [f.noBrand ? "Brand not stated" : f.brand, f.size ? `Size ${f.size}` : "No size given", f.condition, `${urls.length} photo${urls.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ")),
     f.uploaded && el("p", { className: "quiet" }, `Listed ${f.uploaded} when found${f.seller ? `, by ${f.seller}` : ""}`),
     el("details", {}, el("summary", {}, "Why this one"), el("ul", {}, ...f.reasons.map((r) => el("li", {}, r))), f.description && el("p", { className: "quiet" }, f.description)),
     el("div", { className: "row" },
       button("Open on Vinted", () => phone.open(f.url), "main"),
+      button(isSaved(f.id) ? "Saved" : "Save", (e) => { save(f); e.target.textContent = "Saved"; }),
       f.question && button("Copy question", (e) => { phone.copy(f.question); e.target.textContent = "Copied"; }),
       button("Hide", () => { phone.save("hidden", JSON.stringify([f.id, ...read("hidden", [])].slice(0, 300))); card.remove(); drawn = ""; }),
       f.seller && button("Block seller", () => { const s = settings(); s.blocked = [...new Set([...(s.blocked || []), f.seller])]; saveSettings(s); draw(true); })));
@@ -81,6 +106,9 @@ function drawHunting() {
     el("article", {}, el("h2", {}, "How often to check"), ...[[5, "Every 5 minutes", "Quickest, but Vinted is more likely to refuse"], [10, "Every 10 minutes", "Recommended"], [15, "Every 15 minutes", ""], [30, "Every 30 minutes", ""]].map(([n, label, note]) => el("label", { className: "toggle" },
       el("input", { type: "radio", name: "every", checked: (s.every || 10) === n, onchange: () => { const c = settings(); c.every = n; saveSettings(c); } }), el("span", {}, label, note && el("small", {}, note))))),
     (s.blocked || []).length && el("article", {}, el("h2", {}, "Blocked sellers"), ...s.blocked.map((name) => el("div", { className: "row" }, name, button("Unblock", () => { const c = settings(); c.blocked = c.blocked.filter((b) => b !== name); saveSettings(c); drawHunting(); })))),
+    el("article", {}, el("h2", {}, "Alerts"), toggle("roundup", "Only buzz for steals", "Everything else waits for one evening roundup"),
+      el("label", { className: "toggle" }, "Roundup at", el("select", { onchange: (e) => { const c = settings(); c.roundupHour = Number(e.target.value); saveSettings(c); } },
+        ...[17, 18, 19, 20, 21, 22].map((h) => el("option", { value: h, selected: h === (s.roundupHour || 19) }, `${h - 12}pm`))))),
     el("article", {}, toggle("quiet", "Pause overnight", "No checks from midnight to 7am"), toggle("mobile", "Use mobile data", "About once an hour when you're off Wi-Fi"))].filter(Boolean));
 }
 
@@ -131,10 +159,16 @@ function draw(force) {
   const now = tab + phone.isBusy() + JSON.stringify(read("status", {}));
   if (!force && (now === drawn || tab === "hunting")) return;
   drawn = now;
-  tab === "finds" ? drawFinds() : drawHunting();
+  ({ finds: drawFinds, saved: drawSaved, hunting: drawHunting })[tab]();
 }
-for (const t of ["finds", "hunting"]) $(`tab-${t}`).onclick = () => { tab = t; editing = null; draw(true); scrollTo(0, 0); };
-window.refresh = () => draw();
+for (const t of TABS) $(`tab-${t}`).onclick = () => { tab = t; editing = null; draw(true); scrollTo(0, 0); };
+window.refresh = () => {
+  const shared = phone.shared(); // A listing sent over from another app's Share button.
+  const id = /vinted\.[a-z.]+\/items\/(\d+)/.exec(shared)?.[1];
+  if (id) { save({ id, url: `https://www.vinted.co.uk/items/${id}` }); tab = "saved"; editing = null; draw(true); scrollTo(0, 0); }
+  else if (shared) { tab = "saved"; draw(true); $("page").prepend(el("p", { className: "notice" }, "That didn't include a link to a Vinted listing, so nothing was saved.")); }
+  else draw();
+};
 window.goBack = () => {
   if (!$("viewer").hidden) close();
   else if (editing) { editing = null; draw(true); }
@@ -144,3 +178,4 @@ window.goBack = () => {
 };
 setInterval(drawTop, 30000);
 draw(true);
+refresh();

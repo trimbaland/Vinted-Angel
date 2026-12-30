@@ -3,10 +3,11 @@
 import { brandKind, DAMAGE, judge, norm, sameAs, sellerQuestion, WANTS, WOMENS } from "./engine.js";
 import { brandFit, searchName } from "./brands.js";
 import { cardsFromHtml, detailsFromHtml, parseCard } from "./parse.js";
-import { isStyleSearch, searchLinks } from "./searches.js";
+import { isStyleSearch, searchLinks, sweepLink } from "./searches.js";
 
 const DAY = 86400000, KEEP_SEEN = 21 * DAY, KEEP_PRICES = 60 * DAY, KEEP_FINDS = 14 * DAY;
-const MOST_OPENED = 5, MOST_SHOWN = 2, WORTH_A_LOOK = 45, MOST_FINDS = 80, TROUBLE_LIMIT = 4;
+const MOST_OPENED = 4, WORTH_A_LOOK = 45, MOST_FINDS = 80, TROUBLE_LIMIT = 4;
+const CHECK_SAVED = 2 * 3600000, MOST_SAVED = 2;
 const words = (list) => (list || []).map((w) => norm(w).trim()).filter(Boolean);
 
 /** What an added item can be. The section is the first part of a listing's own category, checked when it is opened. */
@@ -42,8 +43,17 @@ export function wants(settings = {}) {
 class Refused extends Error {}
 class Trouble extends Error {}
 
-export async function check({ settings, state, status, manual, metered, get, save, alert, now = Date.now() }) {
-  const hour = new Date(now).getHours();
+export async function check({ settings, state, status, manual, metered, get, save, alert, notice = () => {}, roundup = () => {}, saved = [], hidden = [], now = Date.now() }) {
+  const hour = new Date(now).getHours(), today = new Date(now).toDateString(), evening = settings.roundup !== false;
+  state.wants ||= {}; state.finds ||= []; state.watch ||= {};
+  // Before anything can cut the check short, so a poor connection never holds up the roundup.
+  if (evening && hour >= (settings.roundupHour || 19) && state.roundupDay !== today) {
+    const list = state.finds.filter((f) => f.pending && !hidden.includes(f.id) && !(settings.blocked || []).includes(f.seller)).sort((a, b) => b.score - a.score);
+    if (list.length) roundup(list);
+    for (const f of state.finds) delete f.pending;
+    state.roundupDay = today;
+    save("state", state);
+  }
   if (!manual) {
     if (now - (status.at || 0) < (settings.every || 10) * 60000 - 45000) return { finds: [] }; // Woken twice in a row.
     if (settings.quiet !== false && hour < 7) return { finds: [] };
@@ -59,7 +69,6 @@ export async function check({ settings, state, status, manual, metered, get, sav
     throw new Refused(`Vinted refused a page (${code}). Checking is off. If you turn it back on and this repeats, leave it off.`);
   };
 
-  state.wants ||= {}; state.finds ||= [];
   // Finds saved before the section was recorded were all meant to be menswear.
   state.finds = state.finds.filter((f) => f.section !== undefined || !WOMENS.some((w) => norm(`${f.title} ${f.description}`).includes(` ${w} `)));
   state.turn = (state.turn || 0) + 1;
@@ -69,11 +78,19 @@ export async function check({ settings, state, status, manual, metered, get, sav
     for (const want of list) {
       const result = await hunt(want, state, read, now, new Set(settings.blocked));
       looked += result.looked;
-      for (const f of result.finds) { state.finds.unshift(f); finds.push(f); }
+      for (const f of result.finds) {
+        // A steal that has sat there for weeks can wait too, unless it was only just reduced.
+        const urgent = f.steal && (f.cut || !/week|month|year/.test(f.uploaded));
+        if (evening && !urgent) f.pending = true; // Waits for the roundup.
+        state.finds = [f, ...state.finds.filter((old) => old.id !== f.id)];
+        finds.push(f);
+      }
       state.finds = state.finds.filter((f) => now - f.foundAt < KEEP_FINDS).slice(0, MOST_FINDS);
       save("state", state); // After each item, so a stop later loses nothing.
-      result.finds.forEach(alert);
+      result.finds.filter((f) => !f.pending).forEach(alert);
     }
+    await watch(saved, state, read, now, notice);
+    save("state", state);
   } catch (e) {
     if (e instanceof Trouble) problem = e.message;
     else if (e instanceof Refused) stopped = e.message;
@@ -89,6 +106,26 @@ export async function check({ settings, state, status, manual, metered, get, sav
 /** Whether every word is there, forgiving a plural on either side. */
 const says = (text, list) => (list || []).every((w) => text.includes(` ${w} `) || text.includes(` ${w}s `) || (w.length > 3 && w.endsWith("s") && text.includes(` ${w.slice(0, -1)} `)));
 const middle = (sorted) => sorted[Math.floor(sorted.length / 2)];
+
+/** Looks again at saved listings, a couple at a time, and says when one gets cheaper, sells or goes. */
+async function watch(saved, state, read, now, notice) {
+  const ids = new Set(saved.map((s) => s.id));
+  for (const id of Object.keys(state.watch)) if (!ids.has(id)) delete state.watch[id];
+  const due = saved.filter(({ id }) => { const w = state.watch[id]; return !w || (!w.over && now - w.at >= CHECK_SAVED); })
+    .sort((a, b) => (state.watch[a.id]?.at || 0) - (state.watch[b.id]?.at || 0));
+  for (const s of due.slice(0, MOST_SAVED)) {
+    const before = state.watch[s.id] || {}, body = await read(s.url, { missingIsFine: true }), d = body && detailsFromHtml(body);
+    if (d && !d.total && !d.sold) { state.watch[s.id] = { ...before, at: now }; continue; } // Not readable this time.
+    const w = state.watch[s.id] = { ...before, at: now, over: !d ? "gone" : d.sold ? "sold" : "", reserved: !!d?.reserved };
+    if (d) Object.assign(w, { title: d.title, photo: d.photos[0], size: d.size, brand: d.brand, condition: d.condition });
+    const was = before.total ?? s.total, name = w.title || s.title || "Your saved listing";
+    const say = (heading) => notice({ id: `saved-${s.id}`, heading, text: name, url: s.url, photo: w.photo || s.photo || "" });
+    if (w.over) { say(w.over === "sold" ? "Sold: a listing you saved" : "No longer on Vinted"); continue; }
+    w.total = d.total; w.first = before.first ?? was ?? d.total;
+    if (was && d.total <= was - 0.25) say(`Price cut: £${was.toFixed(2)} to £${d.total.toFixed(2)}`);
+    else if (before.reserved && !w.reserved) say("Available again");
+  }
+}
 
 /** What similar items usually go for, at any price and size. Asked once a day, since it moves slowly. */
 async function market(want, mine, read, now) {
@@ -119,16 +156,36 @@ async function hunt(want, state, read, now, blocked) {
   let mine = state.wants[want.id] ||= { seen: {}, history: [], told: {} };
   if ((mine.rev || 0) !== want.rev) { mine.seen = {}; mine.rev = want.rev; mine.market = null; }
   await market(want, mine, read, now); // Changed in the app, so look at everything again.
-  const listings = new Map();
+  const listings = new Map(), older = new Set(); // Older ones only turned up in the sweep.
   // The first search every time, and the others in turn, to keep the number of pages down.
-  const links = searchLinks(want), others = links.slice(1);
-  for (const url of [links[0], ...(others.length ? [others[state.turn % others.length]] : [])]) {
+  const links = searchLinks(want), others = links.slice(1), pages = [links[0]];
+  // Every other check, one page of the slow daily sweep takes the place of the extra search, so nothing more is loaded.
+  let sweep = mine.sweep;
+  if (!sweep || (sweep.done && now - sweep.began >= DAY)) sweep = mine.sweep = { began: now, from: 0, page: 1 };
+  const sweeping = !sweep.done && state.turn % 2 === 1;
+  if (sweeping) pages.push(sweepLink(want, sweep));
+  else if (others.length) pages.push(others[(state.turn >> 1) % others.length]);
+  for (const [i, url] of pages.entries()) {
     const body = await read(url), cards = cardsFromHtml(body).map(parseCard).filter((l) => l?.total > 0);
     if (!cards.length && !/total_entries\\?":0\b/.test(body)) throw new Refused("Vinted showed a page I can't read: a human check, or a new layout. Checking is off.");
+    if (sweeping && i === 1) {
+      const last = cards.at(-1)?.price;
+      if (cards.length < 90 || last >= want.maxTotal) sweep.done = true;
+      else if (last > sweep.from) Object.assign(sweep, { from: last, page: 1 });
+      else if (++sweep.page > 10) Object.assign(sweep, { from: Math.round(sweep.from * 100 + 1) / 100, page: 1 });
+    }
+    if (sweeping && i === 1) for (const l of cards) if (!listings.has(l.id)) older.add(l.id);
     for (const l of cards) listings.set(l.id, { ...l, inCategory: listings.get(l.id)?.inCategory || isStyleSearch(url) });
   }
 
-  const fresh = [...listings.values()].filter((l) => !mine.seen[l.id]), promising = [], titles = new Set();
+  // Each entry is when it was last seen and its price then. The first versions only kept the time.
+  const seen = (l) => mine.seen[l.id] && [].concat(mine.seen[l.id]);
+  const cutFrom = (l) => { const was = seen(l)?.[1]; return was && l.total <= was * 0.95 ? was : 0; };
+  const fresh = [...listings.values()].filter((l) => {
+    if (!seen(l) || cutFrom(l)) return true;
+    mine.seen[l.id] = [now, seen(l)[1] || l.total];
+    return false;
+  }), promising = [], titles = new Set();
   // Searching for a brand by name counts as choosing it.
   const named = (want.mustMatch || []).filter((w) => Object.keys(mine.market.brands).some((b) => b.includes(` ${w} `)));
   const fit = (l) => !want.brands || named.some((w) => norm(l.brand).includes(` ${w} `)) ? "yes" : brandFit(l, want.brands);
@@ -149,7 +206,7 @@ async function hunt(want, state, read, now, blocked) {
     const d = detailsFromHtml(body);
     if (!d.section && !d.photos.length) continue; // Not a listing page after all.
     if (want.section && d.section !== want.section) continue; // Such as clothes listed under Women or Kids.
-    if (blocked.has(d.seller)) continue;
+    if (blocked.has(d.seller) || d.sold || d.reserved) continue;
     if (tagClash(d.material, want.tags?.material) || tagClash(d.colour, want.tags?.colour)) continue;
     const full = { ...l, description: `${d.description} ${d.colour} ${d.material}` };
     const text = norm(`${l.title} ${l.brand} ${full.description} ${d.path.join(" ")}`);
@@ -163,24 +220,29 @@ async function hunt(want, state, read, now, blocked) {
     if (off >= 20) { r.score = Math.min(100, r.score + Math.round(off / 3)); r.reasons.unshift(`${off}% below the usual £${typical.price.toFixed(2)} asked for ${typical.of}`); }
     if (fit(l) === "unstated") r.reasons.unshift("Brand not stated, so check the label");
     if (want.tags && d.material) r.reasons.push(`Material tag says ${d.material}`);
+    const cut = cutFrom(l), leather = !want.tags || text.includes(` ${want.tags.material} `);
+    if (cut) { r.score = Math.min(100, r.score + 10); r.reasons.unshift(`Reduced from £${cut.toFixed(2)}`); }
+    // The barely described bargains go fastest, so they count even though the brand isn't given.
+    const bare = want.tags && !l.brand && leather && l.total <= want.stealTotal;
+    const steal = sound && (off >= 50 || (off >= 30 && l.total <= want.stealTotal) || (cut && off >= 30) || !!r.price?.lowest) || !!bare;
+    if (older.has(l.id) && !cut && !steal) continue; // Left on the shelf for a reason.
     finds.push({
-      seller: d.seller, steal: sound && (off >= 50 || (off >= 30 && l.total <= want.stealTotal) || !!r.price?.lowest),
+      cut, steal, seller: d.seller,
       id: l.id, url: l.url, title: l.title, brand: l.brand, size: l.size, condition: l.condition, total: l.total, photo: l.photo,
       photos: d.photos.slice(0, 20), description: d.description.slice(0, 600), uploaded: d.uploaded, wantName: want.name, noBrand: fit(l) === "unstated", section: want.section || "", foundAt: now,
       score: r.score, off, reasons: r.reasons, question: r.ask.length ? sellerQuestion(r.ask) : "",
     });
   }
   finds.sort((a, b) => b.score - a.score);
-  for (const f of finds.splice(MOST_SHOWN)) waiting.add(f.id); // These wait for the next check.
 
   for (const l of fresh) {
     if (waiting.has(l.id)) continue;
-    mine.seen[l.id] = now;
+    mine.seen[l.id] = [now, l.total];
     if (judge(l, want, [], now).verdict !== "skip") mine.history.push({ total: l.total, seenAt: now });
   }
   for (const f of finds) mine.told[sameAs(f)] = { total: f.total, at: now };
   const recent = (o, time, keep) => Object.fromEntries(Object.entries(o).filter(([, v]) => now - time(v) < keep));
-  mine.seen = recent(mine.seen, (t) => t, KEEP_SEEN);
+  mine.seen = recent(mine.seen, (s) => [].concat(s)[0], KEEP_SEEN);
   mine.told = recent(mine.told, (t) => t.at, KEEP_PRICES);
   mine.history = mine.history.filter((h) => now - h.seenAt < KEEP_PRICES).slice(-3000);
   return { finds, looked: listings.size };

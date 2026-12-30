@@ -52,6 +52,7 @@ final class Hunter {
         @JavascriptInterface public boolean manual() { return manual; }
         @JavascriptInterface public boolean metered() { return context.getSystemService(ConnectivityManager.class).isActiveNetworkMetered(); }
         @JavascriptInterface public void alert(String id, String title, String text, String url, String photo, boolean steal) { Alerts.find(context, id, title, text, url, photo, steal); }
+        @JavascriptInterface public void roundup(String title, String lines) { Alerts.roundup(context, title, lines); }
         @JavascriptInterface public void stopped(String why) { CheckJob.off(context); Alerts.stopped(context, why); }
         @JavascriptInterface public void finish() { main.post(Hunter.this::end); }
     }

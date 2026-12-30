@@ -6,7 +6,7 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-/** Small named files. The hunt writes "state" and "status"; the screen writes "settings" and "hidden". */
+/** Small named files. The hunt writes "state" and "status"; the screen writes "settings", "hidden" and "saved". */
 final class Store {
     static synchronized String load(Context c, String key) {
         try { return new String(Files.readAllBytes(file(c, key).toPath()), StandardCharsets.UTF_8); }

@@ -18,6 +18,7 @@ final class Alerts {
         NotificationManager m = c.getSystemService(NotificationManager.class);
         m.createNotificationChannel(new NotificationChannel("steals", "Steals", NotificationManager.IMPORTANCE_HIGH));
         m.createNotificationChannel(new NotificationChannel("finds", "Other finds", NotificationManager.IMPORTANCE_HIGH));
+        m.createNotificationChannel(new NotificationChannel("roundup", "Evening roundup", NotificationManager.IMPORTANCE_DEFAULT));
         m.createNotificationChannel(new NotificationChannel("problems", "Problems", NotificationManager.IMPORTANCE_DEFAULT));
         return m;
     }
@@ -41,6 +42,13 @@ final class Alerts {
         if (picture == null) b.setStyle(new Notification.BigTextStyle().bigText(text));
         else b.setLargeIcon(picture).setStyle(new Notification.BigPictureStyle().bigPicture(picture).bigLargeIcon((Bitmap) null).setSummaryText(text));
         manager(c).notify(id, 1, b.build());
+    }
+
+    static void roundup(Context c, String title, String lines) {
+        Notification.InboxStyle style = new Notification.InboxStyle();
+        for (String line : lines.split("\n")) style.addLine(line);
+        manager(c).notify("roundup", 3, new Notification.Builder(c, "roundup").setSmallIcon(R.drawable.notify).setColor(0xFF1F4D3F)
+            .setContentTitle(title).setContentText(lines.split("\n")[0]).setStyle(style).setAutoCancel(true).setContentIntent(app(c)).build());
     }
 
     static void stopped(Context c, String why) {

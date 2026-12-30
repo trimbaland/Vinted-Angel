@@ -19,9 +19,11 @@ import android.widget.FrameLayout;
 
 public final class MainActivity extends Activity {
     private WebView web;
+    private String shared = "";
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (saved == null) takeShared(getIntent());
         FrameLayout root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -37,6 +39,16 @@ public final class MainActivity extends Activity {
         root.addView(web);
         setContentView(root);
     }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); takeShared(i); }
+
+    /** Text sent from another app's Share button. The page picks it up when it next refreshes. */
+    private synchronized void takeShared(Intent i) {
+        String text = Intent.ACTION_SEND.equals(i.getAction()) ? i.getStringExtra(Intent.EXTRA_TEXT) : null;
+        if (text != null) shared = text;
+    }
+
+    private synchronized String giveShared() { String text = shared; shared = ""; return text; }
 
     @Override protected void onResume() { super.onResume(); Hunter.onChange = this::refresh; refresh(); }
     @Override protected void onPause() { Hunter.onChange = null; super.onPause(); }
@@ -66,9 +78,10 @@ public final class MainActivity extends Activity {
     final class Bridge {
         @JavascriptInterface public String load(String key) { return Store.load(MainActivity.this, key); }
         @JavascriptInterface public void save(String key, String value) {
-            if (!key.equals("settings") && !key.equals("hidden")) throw new IllegalArgumentException(key);
+            if (!key.equals("settings") && !key.equals("hidden") && !key.equals("saved")) throw new IllegalArgumentException(key);
             Store.save(MainActivity.this, key, value);
         }
+        @JavascriptInterface public String shared() { return giveShared(); }
         @JavascriptInterface public boolean isOn() { return CheckJob.isOn(MainActivity.this); }
         @JavascriptInterface public boolean isBusy() { return Hunter.busy(); }
         @JavascriptInterface public boolean alertsAllowed() { return alertsOn(); }

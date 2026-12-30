@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Vinted Angel</title>
+<style>
+body{width:380px;margin:0;padding:14px;font:14px/1.45 system-ui;color:#16211f;background:#fbfaf7}
+h1{font-size:17px;margin:0}header{display:flex;justify-content:space-between;align-items:center}
+button{font:inherit;padding:6px 12px;border:1px solid #16211f;border-radius:6px;background:#fff;cursor:pointer}
+#toggle{background:#16211f;color:#fff}#problem{color:#a3301c}label{display:block;margin:8px 0}
+input,textarea{font:inherit;width:100%;box-sizing:border-box;padding:5px}
+.find{display:flex;gap:10px;padding:10px 0;border-top:1px solid #ddd8cc}.find img{width:84px;height:112px;object-fit:cover;border-radius:4px}
+.find a{color:inherit;font-weight:600}.alert .price{background:#d8f05a;padding:1px 6px;border-radius:4px}ul{margin:4px 0;padding-left:16px;font-size:12.5px}
+</style>
+<header><h1>Vinted Angel</h1><button id="toggle"></button></header>
+<p id="status"></p><p id="problem"></p>
+<details><summary>Settings</summary>
+<label>Phone topic (from the ntfy app)<input id="topic"></label><button id="test">Send a test alert</button>
+<label>Your sizes<input id="sizes"></label><label>Most you'd pay, with Buyer Protection (£)<input id="max" type="number"></label>
+<label>Look every (minutes, 3 or more)<input id="every" type="number" min="3"></label>
+<label>Vinted searches, one link per line<textarea id="searches" rows="4"></textarea></label><button id="save">Save</button></details>
+<div id="finds"></div><script type="module" src="popup.js"></script>

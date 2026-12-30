@@ -1,0 +1,123 @@
+// Decides whether a listing is worth interrupting you for. No browser or network code in here.
+//
+// The main rule: missing information is never held against a listing. Only text that
+// contradicts what you want rules it out. What is missing becomes a question to ask the seller.
+
+const DAY = 86400000;
+const norm = (s) => ` ${(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9£%/&.]+/g, " ")} `;
+const has = (text, words) => words.find((w) => text.includes(` ${w} `));
+
+export const BOMBER = {
+  id: "black-leather-bomber",
+  name: "Black leather bomber",
+  // Item price plus Buyer Protection. Postage is not shown in search results.
+  maxTotal: 20,
+  stealTotal: 8,
+  sizes: ["M"], // Empty means any size, and the alert says so.
+  nearSizes: ["L", "42"], // A 42 chest is an L in some brands. Kept, but flagged to measure.
+  conditions: ["new with tags", "new without tags", "very good"],
+  want: {
+    material: ["real leather", "genuine leather", "100% leather", "lambskin", "sheepskin", "cowhide", "nappa", "lamb leather", "leather"],
+    style: ["bomber", "flight jacket", "blouson", "a2", "a 2", "ma1", "ma 1"],
+    colour: ["black"],
+  },
+  strongMaterial: ["real leather", "genuine leather", "100% leather", "lambskin", "sheepskin", "cowhide", "nappa", "lamb leather"],
+  reject: {
+    "not real leather": ["faux", "fake", "pu", "pleather", "vegan", "leatherette", "imitation", "synthetic", "polyurethane", "leather look", "leather effect", "leather style", "eco leather", "bonded leather"],
+    "wrong colour": ["brown", "tan", "navy", "blue", "red", "green", "burgundy", "beige", "cream", "white", "grey"],
+    "wrong cut": ["cropped", "crop", "longline", "trench", "coat", "gilet", "waistcoat", "blazer"],
+    "not a men's jacket": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "trousers", "shoes", "boots", "bag", "gloves"],
+    "damaged": ["peeling", "cracked", "ripped", "torn", "faulty", "damaged"],
+  },
+  // Mostly sell synthetic "leather". Not a rejection, because each has sold real leather too.
+  doubtfulBrands: ["boohoo", "boohooman", "shein", "h&m", "zara", "primark", "asos", "bershka", "pull&bear", "new look", "river island", "topman"],
+};
+
+// "not faux leather" is a claim of real leather, so drop negated phrases before looking for bad words.
+const dropNegated = (t) => t.replace(/ (?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|ripped|torn|damaged|faulty)(?= )/g, " ");
+
+function sizeMatches(size, wanted) {
+  const tokens = norm(size).trim().split(/[ /]+/);
+  return wanted.some((w) => tokens.includes(w.toLowerCase()));
+}
+
+/** Compares a price with everything similar seen in the last `days` days. */
+export function priceContext(total, history, now, days = 60) {
+  const prices = history.filter((h) => now - h.seenAt <= days * DAY).map((h) => h.total).sort((a, b) => a - b);
+  if (prices.length < 20) return { ready: false, count: prices.length };
+  const cheaper = prices.filter((p) => p < total).length;
+  const oldest = Math.min(...history.filter((h) => now - h.seenAt <= days * DAY).map((h) => h.seenAt));
+  return {
+    ready: true,
+    count: prices.length,
+    median: prices[Math.floor(prices.length / 2)],
+    cheaperShare: cheaper / prices.length,
+    lowest: cheaper === 0,
+    daysCovered: Math.max(1, Math.round((now - oldest) / DAY)),
+  };
+}
+
+/**
+ * listing: { id, title, brand, size, condition, price, total, description? }
+ * returns: { verdict: "alert" | "maybe" | "skip", score, reasons, ask, price }
+ */
+export function judge(listing, want, history = [], now = Date.now()) {
+  const skip = (why) => ({ verdict: "skip", score: 0, reasons: [why], ask: [] });
+  const text = dropNegated(norm(`${listing.title} ${listing.description || ""}`));
+  const total = listing.total ?? listing.price;
+
+  if (!(total > 0)) return skip("no price");
+  if (total > want.maxTotal) return skip(`over £${want.maxTotal}`);
+  for (const [why, words] of Object.entries(want.reject)) {
+    const hit = has(text, words);
+    // A stated wanted colour wins, so "black with red lining" is kept.
+    if (hit && !(why === "wrong colour" && has(text, want.want.colour))) return skip(`${why} ("${hit}")`);
+  }
+  const condition = (listing.condition || "").toLowerCase();
+  if (condition && !want.conditions.includes(condition)) return skip(`condition is ${condition}`);
+  const exact = listing.size && sizeMatches(listing.size, want.sizes);
+  const near = listing.size && !exact && sizeMatches(listing.size, want.nearSizes || []);
+  if (listing.size && want.sizes.length && !exact && !near) return skip(`size ${listing.size}`);
+
+  const reasons = [], ask = [];
+  let score = 0;
+
+  if (has(text, want.strongMaterial)) { score += 25; reasons.push("Says genuine leather"); }
+  else {
+    if (has(text, want.want.material)) { score += 15; reasons.push("Says leather, but not that it's genuine"); }
+    else reasons.push("Material not mentioned");
+    ask.push("is it real leather, and could you send a photo of the inside label");
+  }
+  if (has(norm(listing.brand), want.doubtfulBrands.map((b) => norm(b).trim()))) {
+    score -= 15; reasons.push(`${listing.brand} is often synthetic, so check the label`);
+  }
+  if (has(text, want.want.style)) { score += 15; reasons.push("Listed as a bomber style"); }
+  else reasons.push("Style not stated, so look at the photo");
+  if (has(text, want.want.colour)) score += 5;
+
+  if (condition.startsWith("new")) { score += 15; reasons.push(`Condition: ${condition}`); }
+  else if (condition) { score += 8; reasons.push(`Condition: ${condition}`); }
+
+  if (!want.sizes.length) reasons.push(`Size ${listing.size || "not given"} (yours isn't set yet)`);
+  else if (near) reasons.push(`Size ${listing.size}, not your usual, so check the measurements`);
+  else if (exact) { score += 10; reasons.push(`Your size (${listing.size})`); }
+  else ask.push("what size is it");
+  ask.push("what are the pit-to-pit and back length measurements");
+
+  if (total <= want.stealTotal) score += 25;
+  else score += Math.round(20 * (want.maxTotal - total) / (want.maxTotal - want.stealTotal));
+
+  const price = priceContext(total, history, now);
+  if (!price.ready) reasons.push(`Still learning prices (${price.count} of 20 seen)`);
+  else if (price.lowest) { score += 20; reasons.unshift(`Lowest asking price of ${price.count} similar seen in ${price.daysCovered} days (typical £${price.median.toFixed(2)})`); }
+  else if (price.cheaperShare <= 0.1) { score += 12; reasons.unshift(`Cheaper than ${Math.floor(100 * (1 - price.cheaperShare))}% of ${price.count} similar seen (typical £${price.median.toFixed(2)})`); }
+
+  // A bare listing at a steal price is exactly the kind that goes fast, so look at it now.
+  const bare = norm(listing.title).trim().split(" ").length <= 3 && !listing.description;
+  if (bare && total <= want.stealTotal) { score += 10; reasons.push("Barely described and very cheap, so be quick"); }
+
+  score = Math.max(0, Math.min(100, score));
+  return { verdict: score >= 60 ? "alert" : score >= 35 ? "maybe" : "skip", score, reasons, ask, price };
+}
+
+export const sellerQuestion = (ask) => `Hi! I'm interested in this. ${ask.map((q) => q[0].toUpperCase() + q.slice(1) + "?").join(" ")} Thanks!`;

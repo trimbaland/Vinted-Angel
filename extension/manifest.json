@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Vinted Angel",
+  "version": "0.1.0",
+  "description": "Watches your Vinted searches and alerts you to the real steals.",
+  "permissions": ["storage", "alarms", "notifications"],
+  "host_permissions": ["https://www.vinted.co.uk/*", "https://ntfy.sh/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [{ "matches": ["https://www.vinted.co.uk/catalog*"], "js": ["reader.js"], "run_at": "document_idle" }],
+  "action": { "default_popup": "popup.html", "default_title": "Vinted Angel" }
+}

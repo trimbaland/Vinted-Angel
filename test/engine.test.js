@@ -53,3 +53,7 @@ test("boots: a barely described M&S pair alerts, wrong sizes and suede do not", 
   for (const o of [{ size: "7.5" }, { size: "8" }, { title: "Black suede chelsea boots" }, { title: "Ladies chelsea boots" }]) assert.equal(boot(o).verdict, "skip", JSON.stringify(o));
   assert.match(sellerQuestion(boot({}).ask), /soles/);
 });
+test("a bare title in the right category counts as the right style", () => {
+  assert.equal(boot({ title: "Boots", inCategory: true, total: 5 }).verdict, "alert");
+  assert.ok(boot({ title: "Boots", inCategory: true }).score > boot({ title: "Boots" }).score);
+});

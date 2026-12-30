@@ -148,7 +148,7 @@ export function judge(listing, want, history = [], now = Date.now()) {
     score -= 15; reasons.push(`${listing.brand} is often synthetic, so check the label`);
   }
   if (has(`${norm(listing.brand)}${text}`, want.goodBrands || [])) { score += 12; reasons.push("A brand known for decent leather"); }
-  if (has(text, want.want.style)) { score += 15; reasons.push(`Listed as a ${want.styleName}`); }
+  if (listing.inCategory || has(text, want.want.style)) { score += 15; reasons.push(`Listed as a ${want.styleName}`); }
   else reasons.push("Style not stated, so look at the photo");
   if (has(text, want.want.colour)) score += 5;
   else { reasons.push("Colour not stated, so look at the photo"); }

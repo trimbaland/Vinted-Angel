@@ -6,7 +6,7 @@ import { join } from "node:path";
 // The app packs these files into one folder, so do the same here.
 const dir = mkdtempSync(join(tmpdir(), "app-"));
 writeFileSync(join(dir, "package.json"), '{"type":"module"}');
-for (const f of ["extension/engine.js", "extension/parse.js", "extension/searches.js", "android/assets/hunt.js"]) cpSync(f, join(dir, f.split("/").pop()));
+for (const f of ["extension/engine.js", "extension/parse.js", "extension/searches.js", "android/assets/hunt.js", "android/assets/brands.js"]) cpSync(f, join(dir, f.split("/").pop()));
 const { check } = await import(join(dir, "hunt.js"));
 
 const card = (id, label) => `<a href="https://www.vinted.co.uk/items/${id}-x"></a><img alt="${label}" data-testid="product-item-id-${id}--image--img" src="https://images1.vinted.net/${id}">`;
@@ -95,4 +95,16 @@ test("searching for a brand skips other brands that only mention it", async () =
     (url) => url.includes("price_to") ? card(9, `Barbour style jacket, brand: ${brand}, condition: Very good, 5.00 £, 5.95 £`) : url.includes("/catalog") ? real : page("Men", "Nice"));
   assert.equal((await hunt("Next")).alerts.length, 0);
   assert.equal((await hunt("Barbour International")).alerts.length, 1);
+});
+
+test("keeps clothes to the chosen brands, and marks listings with no brand", async () => {
+  const labels = ["Coat one, brand: Marks & Spencer", "Coat two, brand: Next", "Coat three", "Levis coat four", "Coat five, brand: Levi's"];
+  const hunt = async (more, item = {}) => (await run({ settings: { ...off, brands: ["M&S", "levis"], ...more, added: [{ id: "a", name: "x", words: "coat", maxTotal: 20, sizes: [], conditions: ["very good"], ...item }] } },
+    (url) => url.includes("/catalog") ? labels.map((l, i) => card(i + 1, `${l}, condition: Very good, 5.00 £, 5.95 £`)).join("") : page(item.kind === "electronics" ? "Electronics" : "Men", "Nice"))).saved.state;
+  // Two are shown per check and the rest wait, so look at which were ruled out for good.
+  const waiting = (s) => [1, 2, 3, 4, 5].filter((i) => !s.wants.a.seen[i] || s.finds.some((f) => f.id === String(i))).join();
+  assert.equal(waiting(await hunt({})), "1,3,4,5");
+  assert.equal(waiting(await hunt({ unbranded: false })), "1,4,5");
+  assert.equal(waiting(await hunt({}, { anyBrand: true })), "1,2,3,4,5");
+  assert.equal(waiting(await hunt({}, { kind: "electronics" })), "1,2,3,4,5");
 });

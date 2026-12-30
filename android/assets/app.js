@@ -40,7 +40,7 @@ function findCard(f) {
     el("div", { className: "photos" }, ...urls.map((src, i) => el("img", { src, alt: `Photo ${i + 1}`, loading: "lazy", onclick: () => view(urls, i) }))),
     el("div", { className: "row" }, el("strong", { className: "price" }, `£${f.total.toFixed(2)}`, f.steal && el("span", { className: "steal" }, "Steal")), el("span", { className: "quiet" }, `${f.wantName} · ${ago(f.foundAt)}`)),
     el("h2", {}, f.title),
-    el("p", {}, [f.brand, f.size ? `Size ${f.size}` : "No size given", f.condition, `${urls.length} photo${urls.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ")),
+    el("p", {}, [f.noBrand ? "Brand not stated" : f.brand, f.size ? `Size ${f.size}` : "No size given", f.condition, `${urls.length} photo${urls.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ")),
     f.uploaded && el("p", { className: "quiet" }, `Listed ${f.uploaded} when found${f.seller ? `, by ${f.seller}` : ""}`),
     el("details", {}, el("summary", {}, "Why this one"), el("ul", {}, ...f.reasons.map((r) => el("li", {}, r))), f.description && el("p", { className: "quiet" }, f.description)),
     el("div", { className: "row" },
@@ -66,7 +66,14 @@ function drawHunting() {
   const toggle = (key, label, note) => el("label", { className: "toggle" },
     el("input", { type: "checkbox", checked: s[key] !== false, onchange: (e) => { const n = settings(); n[key] = e.target.checked; saveSettings(n); } }),
     el("span", {}, label, el("small", {}, note)));
+  const brands = s.brands || [], setBrands = (list) => { const c = settings(); c.brands = list; saveSettings(c); drawHunting(); };
+  const add = el("form", { className: "add", onsubmit: (e) => { e.preventDefault(); setBrands([...new Set([...brands, ...list(add.elements.brand.value)])]); } },
+    el("input", { name: "brand", placeholder: "Such as Barbour, M&S", autocomplete: "off", ariaLabel: "Brand to add" }), el("button", { className: "main" }, "Add"));
   $("page").replaceChildren(...[
+    el("article", {}, el("h2", {}, "My brands"),
+      el("p", { className: "quiet" }, brands.length ? "Clothes and shoes are kept to these. Tap one to remove it." : "Add the brands you buy, and clothes and shoes will be kept to them. Until then, every brand counts."),
+      brands.length > 0 && el("div", { className: "chips" }, ...brands.map((b) => button(`${b} ×`, () => setBrands(brands.filter((x) => x !== b))))), add,
+      brands.length > 0 && toggle("unbranded", "Include listings with no brand", "Often the best bargains. They're marked \"Brand not stated\".")),
     ...wants(s).map((w) => el("article", {},
       el("div", { className: "row" }, el("h2", {}, w.name), button("Edit", () => { editing = w; drawHunting(); scrollTo(0, 0); })),
       el("p", {}, w.on ? [`Up to £${w.maxTotal}`, w.section !== "Men" ? w.section || "Anything" : w.sizes.length ? `Size ${w.sizes.join(" or ")}` : "Any size"].join(" · ") : "Paused"), w.on && el("p", { className: "quiet" }, w.conditions.map((c) => c[0].toUpperCase() + c.slice(1)).join(", ")))),
@@ -86,7 +93,7 @@ function drawForm() {
     onsubmit: (e) => {
       e.preventDefault();
       const v = new FormData(form), s = settings();
-      const both = { on: v.has("on"), maxTotal: Number(v.get("maxTotal")), sizes: list(v.get("sizes")), rev: (w.rev || 0) + 1, conditions: v.getAll("condition") };
+      const both = { on: v.has("on"), maxTotal: Number(v.get("maxTotal")), sizes: list(v.get("sizes")), rev: (parseInt(w.rev) || 0) + 1, anyBrand: !!form.elements.myBrands && !v.has("myBrands"), conditions: v.getAll("condition") };
       if (!both.conditions.length) both.conditions = conditions;
       if (builtIn) (s.items ||= {})[w.id] = both;
       else {
@@ -104,6 +111,7 @@ function drawForm() {
   !builtIn && field("must", "Must say", w.must.join(", "), "Optional extra words. Your search words are always checked."),
   !builtIn && field("avoid", "Must not say", w.avoid.join(", "), "Optional, such as faux or case. Women's and kids' clothes, and faulty electronics, are already left out."),
   el("fieldset", {}, el("legend", {}, "Condition"), ...conditions.map((c) => el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "condition", value: c, checked: w.conditions.includes(c) }), c[0].toUpperCase() + c.slice(1)))),
+  (settings().brands || []).length > 0 && (!w.section || w.section === "Men") && el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "myBrands", checked: !w.anyBrand }), el("span", {}, "Only my brands", el("small", {}, "Clothes and shoes only"))),
   el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "on", checked: w.on }), "Hunt for this"),
   el("div", { className: "row" }, el("button", { className: "main" }, "Save"), button("Cancel", leave),
     !builtIn && !w.isNew && button("Delete", () => { const s = settings(); s.added = s.added.filter((a) => a.id !== w.id); saveSettings(s); leave(); })));

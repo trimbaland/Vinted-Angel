@@ -166,7 +166,7 @@ export function judge(listing, want, history = [], now = Date.now()) {
   if (has(norm(listing.brand), (want.doubtfulBrands || []).map((b) => norm(b).trim()))) {
     score -= 15; reasons.push(`${listing.brand} is often synthetic, so check the label`);
   }
-  if (has(`${norm(listing.brand)}${text}`, want.goodBrands || [])) { score += 12; reasons.push("A brand known for lasting"); }
+  if (has(`${norm(listing.brand)}${text}`, want.goodBrands || [])) { score += 12; reasons.push(want.brandNote || "A brand known for lasting"); }
   else if (want.brandMatters) { score -= 15; reasons.push("Not a brand on your quality list"); }
   if (has(text, want.bonus?.words || [])) { score += 10; reasons.push(want.bonus.why); }
   if (!want.want.style) { /* Any style will do. */ }

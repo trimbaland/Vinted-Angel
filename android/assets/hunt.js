@@ -1,6 +1,7 @@
 // One check: reads the searches, opens promising new listings, and reports the best. No Claude involved.
 // Stops for good at the first refusal or human check, and never tries to get around one.
 import { brandKind, DAMAGE, judge, norm, sameAs, sellerQuestion, WANTS, WOMENS } from "./engine.js";
+import { brandFit, searchName } from "./brands.js";
 import { cardsFromHtml, detailsFromHtml, parseCard } from "./parse.js";
 import { isStyleSearch, searchLinks } from "./searches.js";
 
@@ -18,15 +19,23 @@ const kindOf = (s) => KINDS[s.kind] || KINDS.menswear;
 
 /** The items to hunt: the two built-in ones with any changes made in the app, then the ones added in the app. */
 export function wants(settings = {}) {
+  const brands = settings.brands || [];
+  // Only clothes and shoes are kept to the chosen brands. Each brand also gets its own search, which finds listings titled with little else.
+  const branded = (w, s) => {
+    if (!brands.length || w.section !== "Men" || s.anyBrand) return { ...w, anyBrand: !!s.anyBrand };
+    const [first] = w.searches, extra = w.words ? ` ${w.words}` : "";
+    return { ...w, brands, unbranded: settings.unbranded !== false, rev: `${w.rev} ${brands.join()} ${settings.unbranded !== false}`,
+      searches: [first, ...w.searches.slice(1).filter((x) => x.category === 5), ...brands.map((b) => ({ words: searchName(b) + extra, category: first.category }))] };
+  };
   const builtIn = WANTS.map((w) => {
     const s = settings.items?.[w.id] || {}, maxTotal = s.maxTotal || w.maxTotal;
-    return { ...w, on: s.on !== false, rev: s.rev || 0, maxTotal, stealTotal: Math.min(w.stealTotal, maxTotal / 2), sizes: s.sizes || w.sizes, conditions: s.conditions || w.conditions, nearSizes: s.sizes && String(s.sizes) !== String(w.sizes) ? [] : w.nearSizes, section: "Men" };
+    return branded({ ...w, on: s.on !== false, rev: s.rev || 0, maxTotal, stealTotal: Math.min(w.stealTotal, maxTotal / 2), sizes: s.sizes || w.sizes, conditions: s.conditions || w.conditions, nearSizes: s.sizes && String(s.sizes) !== String(w.sizes) ? [] : w.nearSizes, section: "Men" }, s);
   });
-  const added = (settings.added || []).map((s) => ({
+  const added = (settings.added || []).map((s) => branded({
     ...s, on: s.on !== false, rev: s.rev || 0, base: 45, section: kindOf(s).section, stealTotal: s.maxTotal / 2,
     searches: [{ words: s.words, category: kindOf(s).category }],
     want: {}, reject: { ...kindOf(s).reject, "on your avoid list": words(s.avoid) }, must: words(s.must), mustMatch: words(s.words.split(/\s+/)),
-  }));
+  }, s));
   return [...builtIn, ...added];
 }
 
@@ -120,8 +129,14 @@ async function hunt(want, state, read, now, blocked) {
   }
 
   const fresh = [...listings.values()].filter((l) => !mine.seen[l.id]), promising = [], titles = new Set();
+  // Searching for a brand by name counts as choosing it.
+  const named = (want.mustMatch || []).filter((w) => Object.keys(mine.market.brands).some((b) => b.includes(` ${w} `)));
+  const fit = (l) => !want.brands || named.some((w) => norm(l.brand).includes(` ${w} `)) ? "yes" : brandFit(l, want.brands);
+  /** The same item, with this listing's brand treated as a good one when it was chosen. */
+  const forBrand = (l) => want.brands && fit(l) === "yes" ? { ...want, doubtfulBrands: [], goodBrands: [norm(l.brand || l.title).trim()], brandNote: "One of your brands" } : want;
   for (const l of fresh) {
-    const r = judge(l, want, mine.history, now), key = sameAs(l);
+    if (fit(l) === "other" || (fit(l) === "unstated" && !want.unbranded)) continue;
+    const r = judge(l, forBrand(l), mine.history, now), key = sameAs(l);
     if (r.verdict === "skip" || mine.told[key]?.total <= l.total || titles.has(key)) continue;
     titles.add(key); promising.push({ l, r });
   }
@@ -139,19 +154,19 @@ async function hunt(want, state, read, now, blocked) {
     const full = { ...l, description: `${d.description} ${d.colour} ${d.material}` };
     const text = norm(`${l.title} ${l.brand} ${full.description} ${d.path.join(" ")}`);
     // Searching for a brand means that brand, not "Barbour style" from another one.
-    const named = (want.mustMatch || []).filter((w) => Object.keys(mine.market.brands).some((b) => b.includes(` ${w} `)));
     if (l.brand && named.length && !named.some((w) => norm(l.brand).includes(` ${w} `))) continue;
     if (!says(text, want.must) || !says(text, want.mustMatch)) continue;
-    const r = judge(full, want, mine.history, now);
+    const w = forBrand(l), r = judge(full, w, mine.history, now);
     if (r.verdict === "skip" || r.score < WORTH_A_LOOK) continue;
-    const typical = usual(l, want, mine.market), off = typical && l.total < typical.price ? Math.round(100 * (1 - l.total / typical.price)) : 0;
-    const kind = brandKind(l, want), sound = !want.tags || (kind !== "doubtful" && !(want.brandMatters && kind === "unknown") && text.includes(` ${want.tags.material} `));
+    const typical = usual(l, w, mine.market), off = typical && l.total < typical.price ? Math.round(100 * (1 - l.total / typical.price)) : 0;
+    const kind = brandKind(l, w), sound = !want.tags || (kind !== "doubtful" && !(want.brandMatters && kind === "unknown") && text.includes(` ${want.tags.material} `));
     if (off >= 20) { r.score = Math.min(100, r.score + Math.round(off / 3)); r.reasons.unshift(`${off}% below the usual £${typical.price.toFixed(2)} asked for ${typical.of}`); }
+    if (fit(l) === "unstated") r.reasons.unshift("Brand not stated, so check the label");
     if (want.tags && d.material) r.reasons.push(`Material tag says ${d.material}`);
     finds.push({
       seller: d.seller, steal: sound && (off >= 50 || (off >= 30 && l.total <= want.stealTotal) || !!r.price?.lowest),
       id: l.id, url: l.url, title: l.title, brand: l.brand, size: l.size, condition: l.condition, total: l.total, photo: l.photo,
-      photos: d.photos.slice(0, 20), description: d.description.slice(0, 600), uploaded: d.uploaded, wantName: want.name, section: want.section || "", foundAt: now,
+      photos: d.photos.slice(0, 20), description: d.description.slice(0, 600), uploaded: d.uploaded, wantName: want.name, noBrand: fit(l) === "unstated", section: want.section || "", foundAt: now,
       score: r.score, off, reasons: r.reasons, question: r.ask.length ? sellerQuestion(r.ask) : "",
     });
   }

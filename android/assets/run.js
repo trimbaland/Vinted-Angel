@@ -11,7 +11,7 @@ try {
     },
     save: (key, value) => phone.save(key, JSON.stringify(value)),
     alert: (f) => phone.alert(f.id, `${f.steal ? "Steal: " : ""}£${f.total.toFixed(2)} · ${f.wantName}`,
-      [f.title, f.size && `Size ${f.size}`, f.condition].filter(Boolean).join(" · ") + `\n${[f.uploaded && `Listed ${f.uploaded}`, f.reasons[0]].filter(Boolean).join(" · ")}`, f.url, f.photos[0] || f.photo, f.steal),
+      [f.noBrand ? "Brand not stated" : f.brand, f.title, f.size && `Size ${f.size}`, f.condition].filter(Boolean).join(" · ") + `\n${[f.uploaded && `Listed ${f.uploaded}`, f.reasons[0]].filter(Boolean).join(" · ")}`, f.url, f.photos[0] || f.photo, f.steal),
   });
   if (stopped) phone.stopped(stopped);
 } finally { phone.finish(); }

@@ -11,17 +11,21 @@ Watches Vinted searches, judges each new listing, and tells you when one looks l
 
 It reads text, not photos. It cannot confirm that leather is genuine.
 
+## What it hunts
+
+The items, sizes, budgets and searches are in `WANTS` in `extension/engine.js`: a black leather bomber and black leather Chelsea boots. The cloud version hunts them all.
+
 ## Risk
 
 Running this breaks Vinted's terms (UK version in force since 8 October 2026). They ban "any kind of external software tools", including bots and scraping programs, and separately ban screen scraping, unless Vinted has allowed it. Vinted can block accounts for violations. It has no public search API.
 
 The watcher is off until you press Start. It never touches your account, looks once every few minutes, and stops if Vinted shows a check or an empty page. That does not make it permitted.
 
-The cloud version has read real Vinted pages. The browser version has only been run on a stand-in page.
+The cloud version has read real Vinted pages. The browser version has only been run on a stand-in page, and only hunts the first item.
 
 ## Cloud version
 
-`node cloud/hunt.mjs state.json` does one look without a browser: it reads both searches, opens up to 12 promising new listings, checks their descriptions for damage, and prints at most 3 finds, each with one sheet of photos (needs ImageMagick). It remembers what it has seen in the state file. It stops at the first refusal or human check.
+`node cloud/hunt.mjs state.json` does one look without a browser: it reads both searches, opens up to 12 promising new listings, checks their descriptions for damage, and prints at most 2 finds per item, each with one sheet of photos (needs ImageMagick). It remembers what it has seen in the state file. It stops at the first refusal or human check.
 
 GitHub Actions is not a home for this: GitHub's terms limit it to building and testing software.
 

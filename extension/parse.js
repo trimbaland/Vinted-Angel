@@ -41,5 +41,6 @@ export function detailsFromHtml(page) {
   const text = decode(page.replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, "|")).replace(/[\s|]*\|[\s|]*/g, "|");
   const fact = (name) => new RegExp(`\\|${name}\\|([^|]+)\\|`).exec(text)?.[1] || "";
   const photos = [...new Set(page.match(/https:\/\/images\d*\.vinted\.net\/[^"\\ ]+\/f800\/[^"\\ ]+/g) || [])].map(decode);
-  return { description: meta, colour: fact("Colour").toLowerCase(), uploaded: fact("Uploaded"), photos };
+  const section = /breadcrumbs\\?":\[\{\\?"title\\?":\\?"([^"\\]+)/.exec(page)?.[1] || "";
+  return { section, description: meta, colour: fact("Colour").toLowerCase(), uploaded: fact("Uploaded"), photos };
 }

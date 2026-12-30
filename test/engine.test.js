@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BOMBER, judge, measurements, priceContext, sellerQuestion } from "../extension/engine.js";
+import { BOMBER, CHELSEA_BOOTS, judge, measurements, priceContext, sellerQuestion } from "../extension/engine.js";
 const now = Date.parse("2026-12-30T09:00:00Z");
 const L = (o) => ({ id: "1", title: "Leather bomber jacket black", brand: "", size: "M", condition: "Very good", price: 10, total: 11.2, ...o });
 const hist = (prices) => prices.map((total, i) => ({ total, seenAt: now - i * 86400000 }));
@@ -46,4 +46,10 @@ test("written measurements are read in cm or inches, and sleeve length is not mi
   assert.deepEqual(measurements("Sleeve length: 64 cm"), { chest: undefined, length: undefined });
   assert.equal(v({ description: "Pit to pit: 54 cm shoulder to hem: 81 cm" }), "skip");
   assert.notEqual(v({ description: "Pit to pit 55cm, length 66cm" }), "skip");
+});
+const boot = (o) => judge({ id: "2", title: "Chelsea boots", brand: "Marks & Spencer", size: "7", condition: "Very good", price: 7, total: 8.05, ...o }, CHELSEA_BOOTS, [], now);
+test("boots: a barely described M&S pair alerts, wrong sizes and suede do not", () => {
+  assert.equal(boot({}).verdict, "alert");
+  for (const o of [{ size: "7.5" }, { size: "8" }, { title: "Black suede chelsea boots" }, { title: "Ladies chelsea boots" }]) assert.equal(boot(o).verdict, "skip", JSON.stringify(o));
+  assert.match(sellerQuestion(boot({}).ask), /soles/);
 });

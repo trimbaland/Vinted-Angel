@@ -1,5 +1,5 @@
-// Two nets: a precise one, and a broad one for sellers who only typed "leather jacket".
-export const DEFAULT_SEARCHES = [
-  "https://www.vinted.co.uk/catalog?search_text=mens+black+leather+bomber&price_to=20&currency=GBP&order=newest_first",
-  "https://www.vinted.co.uk/catalog?search_text=mens+leather+jacket&price_to=20&currency=GBP&order=newest_first",
-];
+import { BOMBER } from "./engine.js";
+
+export const searchLinks = (want) => want.searches.map(({ words, category }) =>
+  `https://www.vinted.co.uk/catalog?search_text=${encodeURIComponent(words).replace(/%20/g, "+")}&price_to=${want.maxTotal}&currency=GBP&order=newest_first${category ? `&catalog[]=${category}` : ""}`);
+export const DEFAULT_SEARCHES = searchLinks(BOMBER);

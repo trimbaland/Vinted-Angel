@@ -10,6 +10,10 @@ const has = (text, words) => words.find((w) => text.includes(` ${w} `));
 export const BOMBER = {
   id: "black-leather-bomber",
   name: "Black leather bomber",
+  // Two nets: a precise one, and a broad one for sellers who only typed "leather jacket".
+  searches: [{ words: "leather", category: 1223 /* Men > Jackets > Bomber */ }, { words: "mens leather jacket" }],
+  styleName: "bomber",
+  measure: "what are the pit-to-pit and back length measurements",
   // Item price plus Buyer Protection. Postage is not shown in search results.
   maxTotal: 20,
   stealTotal: 8,
@@ -36,6 +40,37 @@ export const BOMBER = {
   // Mostly sell synthetic "leather". Not a rejection, because each has sold real leather too.
   doubtfulBrands: ["boohoo", "boohooman", "shein", "h&m", "zara", "primark", "asos", "bershka", "pull&bear", "new look", "river island", "topman"],
 };
+
+export const CHELSEA_BOOTS = {
+  id: "black-chelsea-boots",
+  name: "Black leather Chelsea boots",
+  searches: [{ words: "leather", category: 2661 /* Men > Boots > Chelsea and slip-on */ }, { words: "marks spencer", category: 2661 }],
+  styleName: "Chelsea boot",
+  measure: "how worn are the soles and heels, and is there any cracking in the leather",
+  maxTotal: 20,
+  stealTotal: 10,
+  sizes: ["7"],
+  nearSizes: [],
+  conditions: ["new with tags", "new without tags", "very good"],
+  want: {
+    material: BOMBER.want.material,
+    style: ["chelsea", "chelseas", "dealer boots", "dealer boot"],
+    colour: ["black"],
+  },
+  strongMaterial: ["real leather", "genuine leather", "100% leather", "full grain", "leather uppers", "leather upper", "calf leather", "calfskin"],
+  reject: {
+    "not real leather": BOMBER.reject["not real leather"],
+    "not smooth leather": ["suede", "nubuck", "patent", "rubber", "wellies", "wellington"],
+    "wrong colour": BOMBER.reject["wrong colour"],
+    "not men's": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "junior"],
+    "work boots": ["steel toe", "safety"],
+    "damaged": [...BOMBER.reject.damaged, "worn out", "split", "sole coming"],
+  },
+  doubtfulBrands: [...BOMBER.doubtfulBrands, "next", "burton", "george", "f&f", "matalan", "everything 5 pounds"],
+  goodBrands: ["marks & spencer", "m&s", "m&s collection", "autograph", "clarks", "loake", "barker", "grenson", "church s", "cheaney", "crockett & jones", "r.m. williams", "r.m.williams", "rm williams", "oliver sweeney", "russell & bromley", "jones bootmaker", "john white", "hudson", "h by hudson", "dr. martens", "blundstone", "charles tyrwhitt", "reiss", "ted baker", "kurt geiger", "base london", "samuel windsor"],
+};
+
+export const WANTS = [BOMBER, CHELSEA_BOOTS];
 
 // "not faux leather" is a claim of real leather, so drop negated phrases before looking for bad words.
 const dropNegated = (t) => t.replace(/ (?:(?:no|without|any) (?:(?:rips|tears|holes|stains|scuffs|damage|marks|peeling|cracking)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
@@ -112,7 +147,8 @@ export function judge(listing, want, history = [], now = Date.now()) {
   if (has(norm(listing.brand), want.doubtfulBrands.map((b) => norm(b).trim()))) {
     score -= 15; reasons.push(`${listing.brand} is often synthetic, so check the label`);
   }
-  if (has(text, want.want.style)) { score += 15; reasons.push("Listed as a bomber style"); }
+  if (has(`${norm(listing.brand)}${text}`, want.goodBrands || [])) { score += 12; reasons.push("A brand known for decent leather"); }
+  if (has(text, want.want.style)) { score += 15; reasons.push(`Listed as a ${want.styleName}`); }
   else reasons.push("Style not stated, so look at the photo");
   if (has(text, want.want.colour)) score += 5;
   else { reasons.push("Colour not stated, so look at the photo"); }
@@ -125,7 +161,7 @@ export function judge(listing, want, history = [], now = Date.now()) {
   else if (exact) { score += 10; reasons.push(`Your size (${listing.size})`); }
   else ask.push("what size is it");
   if (flat.chest && flat.length) { score += 10; reasons.push(`Measures ${flat.chest}cm pit to pit, ${flat.length}cm long`); }
-  else ask.push("what are the pit-to-pit and back length measurements");
+  else ask.push(want.measure);
 
   if (total <= want.stealTotal) score += 25;
   else score += Math.round(20 * (want.maxTotal - total) / (want.maxTotal - want.stealTotal));

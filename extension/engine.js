@@ -7,11 +7,14 @@ const DAY = 86400000;
 export const norm = (s) => ` ${(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9£%/&.]+/g, " ")} `;
 const has = (text, words) => words.find((w) => text.includes(` ${w} `));
 
+// Sellers sometimes file women's clothes under Men, so the words matter as well as the category.
+export const WOMENS = ["women", "womens", "women s", "woman", "womans", "woman s", "ladies", "ladies s", "lady", "ladys", "lady s", "female", "females", "wmns", "girls", "girl", "girl s"];
+
 export const BOMBER = {
   id: "black-leather-bomber",
   name: "Black leather bomber",
   // Two nets: a precise one, and a broad one for sellers who only typed "leather jacket".
-  searches: [{ words: "leather", category: 1223 /* Men > Jackets > Bomber */ }, { words: "mens leather jacket" }],
+  searches: [{ words: "leather", category: 1223 /* Men > Jackets > Bomber */ }, { words: "leather jacket", category: 5 /* Men */ }],
   styleName: "bomber",
   measure: "what are the pit-to-pit and back length measurements",
   // Item price plus Buyer Protection. Postage is not shown in search results.
@@ -32,7 +35,7 @@ export const BOMBER = {
     "not real leather": ["faux", "fake", "pu", "pleather", "vegan", "leatherette", "imitation", "synthetic", "polyurethane", "leather look", "leather effect", "leather style", "eco leather", "bonded leather"],
     "wrong colour": ["brown", "tan", "navy", "blue", "red", "green", "burgundy", "beige", "cream", "white", "grey"],
     "wrong cut": ["longer cut", "cropped", "crop", "longline", "trench", "coat", "gilet", "waistcoat", "blazer"],
-    "not a men's jacket": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "trousers", "shoes", "boots", "bag", "gloves"],
+    "not a men's jacket": [...WOMENS, "boys", "kids", "trousers", "shoes", "boots", "bag", "gloves"],
     // This reseller floods both searches with roomy jackets, and some hide holes. Not worth the credit to look at.
     "bulk reseller": ["over 100 new leather jackets listed everyday"],
     "brown, not black": ["dark brown", "chocolate"], // Applies even when the colour tag also lists black.
@@ -63,7 +66,7 @@ export const CHELSEA_BOOTS = {
     "not real leather": BOMBER.reject["not real leather"],
     "not smooth leather": ["suede", "nubuck", "patent", "rubber", "wellies", "wellington"],
     "wrong colour": BOMBER.reject["wrong colour"],
-    "not men's": ["women", "womens", "women s", "ladies", "girls", "boys", "kids", "junior"],
+    "not men's": [...WOMENS, "boys", "kids", "junior"],
     "brown, not black": BOMBER.reject["brown, not black"],
     "work boots": ["steel toe", "safety"],
     "damaged": [...BOMBER.reject.damaged, "worn out", "split", "sole coming"],
@@ -78,7 +81,10 @@ export const CHELSEA_BOOTS = {
 export const WANTS = [BOMBER, CHELSEA_BOOTS];
 
 // "not faux leather" is a claim of real leather, so drop negated phrases before looking for bad words.
-const dropNegated = (t) => t.replace(/ (?:(?:no|without|any) (?:(?:rips|tears|creases|creasing|scuffs|holes|stains|scuffs|damage|marks|peeling|cracking)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
+// "Fits men and women" is not a women's listing either.
+const W = "(?:women|womens|women s|woman|ladies|female|girls)", M = "(?:men|mens|men s|man|male|gents|boys)", AND = "(?:and|or|&)";
+const EITHER = new RegExp(` (?:${M} ${AND} ${W}|${W} ${AND} ${M})(?= )`, "g");
+const dropNegated = (t) => t.replace(EITHER, " ").replace(/ (?:(?:no|without|any) (?:(?:rips|tears|creases|creasing|scuffs|holes|stains|scuffs|damage|marks|peeling|cracking)(?: (?:or|and) | )?)+|(?:not|no|isn t|never) (?:a )?(?:faux|fake|pu|imitation|synthetic|cropped|peeling|cracked|cracking|ripped|torn|damaged|faulty|broken|stained|scuffed))(?= )/g, " ");
 
 function sizeMatches(size, wanted) {
   const tokens = norm(size).trim().split(/[ /]+/);
@@ -167,7 +173,7 @@ export function judge(listing, want, history = [], now = Date.now()) {
   if (condition.startsWith("new")) { score += 15; reasons.push(`Condition: ${condition}`); }
   else if (condition) { score += 8; reasons.push(`Condition: ${condition}`); }
 
-  if (!want.sizes.length) reasons.push(`Size ${listing.size || "not given"} (yours isn't set yet)`);
+  if (!want.sizes.length) { if (listing.size) reasons.push(`Size ${listing.size} (you're hunting any size)`); }
   else if (near) reasons.push(`Size ${listing.size}, not your usual, so check the measurements`);
   else if (exact) { score += 10; reasons.push(`Your size (${listing.size})`); }
   else ask.push("what size is it");

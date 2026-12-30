@@ -45,3 +45,24 @@ test("rests overnight and goes easy on mobile data", async () => {
   assert.equal((await run({ metered: true, status: { at: noon - 60000 } }, shop)).asked.length, 0);
   assert.equal((await run({ manual: true, metered: true, status: { at: noon - 60000 } }, shop)).asked.length, 3);
 });
+
+test("menswear leaves out women's listings, and electronics are allowed", async () => {
+  const items = (labels) => labels.map((l, i) => card(i + 1, `${l}, condition: Very good, 5.00 £, 5.95 £`)).join("");
+  const hunt = (kind, sections) => run({ settings: { ...off, added: [{ id: "a", name: "x", words: "x", kind, maxTotal: 20, sizes: [], conditions: ["very good"] }] } },
+    (url) => url.includes("/catalog") ? items(["Ladies coat", "Woman's coat", "Coat for men and women", "Plain coat"]) : page(sections, "Nice"));
+  assert.deepEqual((await hunt("menswear", "Men")).alerts.map((f) => f.id).sort(), ["3", "4"]);
+  assert.equal((await hunt("menswear", "Women")).alerts.length, 0);
+  assert.equal((await hunt("electronics", "Electronics")).alerts.length, 2);
+  assert.equal((await hunt("electronics", "Men")).alerts.length, 0);
+});
+test("drops women's finds saved by the first version", async () => {
+  const finds = [{ id: "8", title: "Womens jacket", description: "", foundAt: noon }, { id: "9", title: "Jacket", description: "", foundAt: noon }];
+  assert.deepEqual((await run({ state: { finds } }, () => 'x\\"total_entries\\":0,')).saved.state.finds.map((f) => f.id), ["9"]);
+});
+
+test("the built-in searches use the conditions chosen in the app", async () => {
+  const chosen = (conditions) => run({ settings: { items: { ...off.items, "black-leather-bomber": { conditions } } } },
+    (url) => url.includes("/catalog") ? card(1, "Black real leather bomber, condition: Very good, size: M, 5.00 £, 5.95 £") : page("Men", "Nice"));
+  assert.equal((await chosen(["very good"])).alerts.length, 1);
+  assert.equal((await chosen(["new with tags"])).alerts.length, 0);
+});

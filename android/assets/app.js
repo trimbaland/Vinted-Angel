@@ -1,5 +1,5 @@
 // The screen. Vinted's text is only ever added as plain text, never as HTML.
-import { wants } from "./hunt.js";
+import { KINDS, wants } from "./hunt.js";
 
 const $ = (id) => document.getElementById(id);
 const read = (key, fallback) => { try { return JSON.parse(phone.load(key)); } catch { return fallback; } };
@@ -67,8 +67,8 @@ function drawHunting() {
   $("page").replaceChildren(
     ...wants(s).map((w) => el("article", {},
       el("div", { className: "row" }, el("h2", {}, w.name), button("Edit", () => { editing = w; drawHunting(); scrollTo(0, 0); })),
-      el("p", {}, w.on ? `Up to £${w.maxTotal} · ${w.sizes.length ? `Size ${w.sizes.join(" or ")}` : "Any size"}` : "Paused"))),
-    button("Add something to hunt for", () => { editing = { isNew: true, id: `added-${Date.now()}`, name: "", words: "", maxTotal: 20, sizes: [], must: [], avoid: [], conditions: ["new with tags", "new without tags"], on: true }; drawHunting(); scrollTo(0, 0); }, "wide"),
+      el("p", {}, w.on ? [`Up to £${w.maxTotal}`, w.section !== "Men" ? w.section || "Anything" : w.sizes.length ? `Size ${w.sizes.join(" or ")}` : "Any size"].join(" · ") : "Paused"), w.on && el("p", { className: "quiet" }, w.conditions.map((c) => c[0].toUpperCase() + c.slice(1)).join(", ")))),
+    button("Add something to hunt for", () => { editing = { isNew: true, id: `added-${Date.now()}`, name: "", words: "", kind: "menswear", maxTotal: 20, sizes: [], must: [], avoid: [], conditions: ["new with tags", "new without tags"], on: true }; drawHunting(); scrollTo(0, 0); }, "wide"),
     el("article", {}, toggle("quiet", "Pause overnight", "No checks from midnight to 7am"), toggle("mobile", "Use mobile data", "About once an hour when you're off Wi-Fi")));
 }
 
@@ -81,23 +81,24 @@ function drawForm() {
     onsubmit: (e) => {
       e.preventDefault();
       const v = new FormData(form), s = settings();
-      const both = { on: v.has("on"), maxTotal: Number(v.get("maxTotal")), sizes: list(v.get("sizes")), rev: (w.rev || 0) + 1 };
+      const both = { on: v.has("on"), maxTotal: Number(v.get("maxTotal")), sizes: list(v.get("sizes")), rev: (w.rev || 0) + 1, conditions: v.getAll("condition") };
+      if (!both.conditions.length) both.conditions = conditions;
       if (builtIn) (s.items ||= {})[w.id] = both;
       else {
-        const item = { id: w.id, ...both, name: v.get("words").trim(), words: v.get("words").trim(), must: list(v.get("must")), avoid: list(v.get("avoid")), conditions: v.getAll("condition") };
-        if (!item.conditions.length) item.conditions = conditions;
+        const item = { id: w.id, ...both, kind: v.get("kind"), name: v.get("words").trim(), words: v.get("words").trim(), must: list(v.get("must")), avoid: list(v.get("avoid")) };
         s.added = [...(s.added || []).filter((a) => a.id !== w.id), item];
       }
       saveSettings(s); leave();
     },
   },
   el("h2", {}, builtIn ? w.name : w.isNew ? "Add something" : `Edit ${w.name}`),
-  !builtIn && field("words", "What to search for", w.words, "As you'd type it into Vinted, such as barbour jacket. Searches menswear.", { required: true }),
+  !builtIn && el("fieldset", {}, el("legend", {}, "Look in"), ...Object.entries(KINDS).map(([kind, k]) => el("label", { className: "toggle" }, el("input", { type: "radio", name: "kind", value: kind, checked: kind === (w.kind || "menswear") }), k.label))),
+  !builtIn && field("words", "What to search for", w.words, "As you'd type it into Vinted, such as barbour jacket or sony headphones", { required: true }),
   field("maxTotal", "Most you'd pay (£)", w.maxTotal, "Includes Buyer Protection but not postage", { type: "number", min: 1, step: "any", required: true, inputMode: "decimal" }),
   field("sizes", "Sizes", w.sizes.join(", "), "Separate with commas. Leave empty for any size."),
   !builtIn && field("must", "Must say", w.must.join(", "), "Optional. Skips listings that leave these words out, so use it sparingly."),
-  !builtIn && field("avoid", "Must not say", w.avoid.join(", "), "Optional, such as faux, ripped, kids"),
-  !builtIn && el("fieldset", {}, el("legend", {}, "Condition"), ...conditions.map((c) => el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "condition", value: c, checked: w.conditions.includes(c) }), c[0].toUpperCase() + c.slice(1)))),
+  !builtIn && field("avoid", "Must not say", w.avoid.join(", "), "Optional, such as faux or case. Women's and kids' clothes, and faulty electronics, are already left out."),
+  el("fieldset", {}, el("legend", {}, "Condition"), ...conditions.map((c) => el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "condition", value: c, checked: w.conditions.includes(c) }), c[0].toUpperCase() + c.slice(1)))),
   el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "on", checked: w.on }), "Hunt for this"),
   el("div", { className: "row" }, el("button", { className: "main" }, "Save"), button("Cancel", leave),
     !builtIn && !w.isNew && button("Delete", () => { const s = settings(); s.added = s.added.filter((a) => a.id !== w.id); saveSettings(s); leave(); })));

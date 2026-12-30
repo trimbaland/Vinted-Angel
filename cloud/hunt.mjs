@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { judge, sameAs, sellerQuestion, WANTS } from "../extension/engine.js";
 import { cardsFromHtml, detailsFromHtml, parseCard } from "../extension/parse.js";
-import { searchLinks } from "../extension/searches.js";
+import { isStyleSearch, searchLinks } from "../extension/searches.js";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
@@ -33,7 +33,7 @@ async function hunt(want) {
     if (code !== "200") stop(`Vinted answered ${code} to a search`);
     const read = cardsFromHtml(body).map(parseCard).filter((l) => l?.total > 0);
     if (!read.length) stop("The search page had no readable listings: a human check, or a new layout");
-    for (const l of read) listings.set(l.id, { ...l, inCategory: listings.get(l.id)?.inCategory || url.includes("catalog[]=") });
+    for (const l of read) listings.set(l.id, { ...l, inCategory: listings.get(l.id)?.inCategory || isStyleSearch(url) });
     await pause(3000);
 }
 

@@ -30,3 +30,4 @@ details { margin: 6px 0; } summary { min-height: 36px; padding-top: 6px; color: 
 fieldset { border: 0; padding: 0; margin: 0; } legend { font-weight: 600; padding: 0; }
 #viewer { position: fixed; inset: 0; background: #000; } #viewer button { position: absolute; top: 12px; right: 12px; background: #000a; color: #fff; border-color: #fff8; }
 .strip { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; } .strip img { width: 100vw; height: 100%; object-fit: contain; flex: none; scroll-snap-align: center; }
+fieldset + .toggle { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }

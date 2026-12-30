@@ -1,0 +1,132 @@
+// The screen. Vinted's text is only ever added as plain text, never as HTML.
+import { wants } from "./hunt.js";
+
+const $ = (id) => document.getElementById(id);
+const read = (key, fallback) => { try { return JSON.parse(phone.load(key)); } catch { return fallback; } };
+const el = (tag, props = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children.filter((c) => c || c === 0));
+  return e;
+};
+const button = (text, onclick, className = "") => el("button", { type: "button", onclick, className }, text);
+const ago = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} days ago`;
+};
+const list = (s) => s.split(",").map((w) => w.trim()).filter(Boolean);
+
+let tab = "finds", editing = null, drawn = "";
+const settings = () => read("settings", {});
+const saveSettings = (s) => phone.save("settings", JSON.stringify(s));
+
+function drawTop() {
+  const on = phone.isOn(), busy = phone.isBusy(), s = read("status", {});
+  $("status").textContent = busy ? "Checking Vinted now…"
+    : s.at ? `Checked ${ago(s.at)}: ${s.problem || `${s.looked} listings, ${s.found} worth a look`}`
+    : on ? "Waiting for the first check" : "Off. Turn it on to start hunting.";
+  $("power").textContent = on ? "On" : "Turn on";
+  $("power").classList.toggle("on", on);
+  $("power").onclick = () => { if (on) phone.turnOff(); else { phone.turnOn(); phone.check(); } };
+  $("notices").replaceChildren(...[
+    on && !phone.alertsAllowed() && el("div", { className: "notice" }, el("p", {}, "Notifications are blocked, so you won't hear about finds."), button("Fix", () => phone.fixAlerts())),
+    on && !phone.batteryAllowed() && el("div", { className: "notice" }, el("p", {}, "Android may delay checks to save battery."), button("Allow", () => phone.fixBattery())),
+  ].filter(Boolean));
+  for (const t of ["finds", "hunting"]) $(`tab-${t}`).setAttribute("aria-current", t === tab);
+}
+
+function findCard(f) {
+  const urls = f.photos.length ? f.photos : [f.photo];
+  const card = el("article", {},
+    el("div", { className: "photos" }, ...urls.map((src, i) => el("img", { src, alt: `Photo ${i + 1}`, loading: "lazy", onclick: () => view(urls, i) }))),
+    el("div", { className: "row" }, el("strong", { className: "price" }, `£${f.total.toFixed(2)}`), el("span", { className: "quiet" }, `${f.wantName} · ${ago(f.foundAt)}`)),
+    el("h2", {}, f.title),
+    el("p", {}, [f.brand, f.size ? `Size ${f.size}` : "No size given", f.condition, `${urls.length} photo${urls.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ")),
+    el("details", {}, el("summary", {}, "Why this one"), el("ul", {}, ...f.reasons.map((r) => el("li", {}, r))), f.description && el("p", { className: "quiet" }, f.description)),
+    el("div", { className: "row" },
+      button("Open on Vinted", () => phone.open(f.url), "main"),
+      f.question && button("Copy question", (e) => { phone.copy(f.question); e.target.textContent = "Copied"; }),
+      button("Hide", () => { phone.save("hidden", JSON.stringify([f.id, ...read("hidden", [])].slice(0, 300))); card.remove(); drawn = ""; })));
+  return card;
+}
+
+function drawFinds() {
+  const hidden = new Set(read("hidden", [])), finds = (read("state", {}).finds || []).filter((f) => !hidden.has(f.id));
+  const busy = phone.isBusy();
+  $("page").replaceChildren(
+    button(busy ? "Checking…" : "Check now", () => phone.check(), "wide"),
+    ...(finds.length ? finds.map(findCard) : [el("p", { className: "empty" }, "No finds yet. Good ones are rare, so quiet spells are normal.")]));
+  $("page").firstChild.disabled = busy;
+}
+
+function drawHunting() {
+  if (editing) return drawForm();
+  const s = settings();
+  const toggle = (key, label, note) => el("label", { className: "toggle" },
+    el("input", { type: "checkbox", checked: s[key] !== false, onchange: (e) => { const n = settings(); n[key] = e.target.checked; saveSettings(n); } }),
+    el("span", {}, label, el("small", {}, note)));
+  $("page").replaceChildren(
+    ...wants(s).map((w) => el("article", {},
+      el("div", { className: "row" }, el("h2", {}, w.name), button("Edit", () => { editing = w; drawHunting(); scrollTo(0, 0); })),
+      el("p", {}, w.on ? `Up to £${w.maxTotal} · ${w.sizes.length ? `Size ${w.sizes.join(" or ")}` : "Any size"}` : "Paused"))),
+    button("Add something to hunt for", () => { editing = { isNew: true, id: `added-${Date.now()}`, name: "", words: "", maxTotal: 20, sizes: [], must: [], avoid: [], conditions: ["new with tags", "new without tags"], on: true }; drawHunting(); scrollTo(0, 0); }, "wide"),
+    el("article", {}, toggle("quiet", "Pause overnight", "No checks from midnight to 7am"), toggle("mobile", "Use mobile data", "About once an hour when you're off Wi-Fi")));
+}
+
+function drawForm() {
+  const w = editing, builtIn = !!w.styleName;
+  const field = (name, label, value, note, props = {}) => el("label", { className: "field" }, label, el("input", { name, value, autocomplete: "off", ...props }), note && el("small", {}, note));
+  const conditions = ["new with tags", "new without tags", "very good", "good"];
+  const leave = () => { editing = null; draw(true); };
+  const form = el("form", {
+    onsubmit: (e) => {
+      e.preventDefault();
+      const v = new FormData(form), s = settings();
+      const both = { on: v.has("on"), maxTotal: Number(v.get("maxTotal")), sizes: list(v.get("sizes")), rev: (w.rev || 0) + 1 };
+      if (builtIn) (s.items ||= {})[w.id] = both;
+      else {
+        const item = { id: w.id, ...both, name: v.get("words").trim(), words: v.get("words").trim(), must: list(v.get("must")), avoid: list(v.get("avoid")), conditions: v.getAll("condition") };
+        if (!item.conditions.length) item.conditions = conditions;
+        s.added = [...(s.added || []).filter((a) => a.id !== w.id), item];
+      }
+      saveSettings(s); leave();
+    },
+  },
+  el("h2", {}, builtIn ? w.name : w.isNew ? "Add something" : `Edit ${w.name}`),
+  !builtIn && field("words", "What to search for", w.words, "As you'd type it into Vinted, such as barbour jacket. Searches menswear.", { required: true }),
+  field("maxTotal", "Most you'd pay (£)", w.maxTotal, "Includes Buyer Protection but not postage", { type: "number", min: 1, step: "any", required: true, inputMode: "decimal" }),
+  field("sizes", "Sizes", w.sizes.join(", "), "Separate with commas. Leave empty for any size."),
+  !builtIn && field("must", "Must say", w.must.join(", "), "Optional. Skips listings that leave these words out, so use it sparingly."),
+  !builtIn && field("avoid", "Must not say", w.avoid.join(", "), "Optional, such as faux, ripped, kids"),
+  !builtIn && el("fieldset", {}, el("legend", {}, "Condition"), ...conditions.map((c) => el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "condition", value: c, checked: w.conditions.includes(c) }), c[0].toUpperCase() + c.slice(1)))),
+  el("label", { className: "toggle" }, el("input", { type: "checkbox", name: "on", checked: w.on }), "Hunt for this"),
+  el("div", { className: "row" }, el("button", { className: "main" }, "Save"), button("Cancel", leave),
+    !builtIn && !w.isNew && button("Delete", () => { const s = settings(); s.added = s.added.filter((a) => a.id !== w.id); saveSettings(s); leave(); })));
+  $("page").replaceChildren(form);
+}
+
+function view(urls, at) {
+  $("viewer").replaceChildren(el("div", { className: "strip" }, ...urls.map((src) => el("img", { src, alt: "" }))), button("Close", close));
+  $("viewer").hidden = false;
+  $("viewer").firstChild.scrollLeft = at * innerWidth;
+}
+const close = () => { $("viewer").hidden = true; };
+
+function draw(force) {
+  drawTop();
+  // Redrawing resets scrolling and half-typed forms, so only do it when something changed.
+  const now = tab + phone.isBusy() + JSON.stringify(read("status", {}));
+  if (!force && (now === drawn || tab === "hunting")) return;
+  drawn = now;
+  tab === "finds" ? drawFinds() : drawHunting();
+}
+for (const t of ["finds", "hunting"]) $(`tab-${t}`).onclick = () => { tab = t; editing = null; draw(true); scrollTo(0, 0); };
+window.refresh = () => draw();
+window.goBack = () => {
+  if (!$("viewer").hidden) close();
+  else if (editing) { editing = null; draw(true); }
+  else if (tab !== "finds") { tab = "finds"; draw(true); }
+  else return false;
+  return true;
+};
+setInterval(drawTop, 30000);
+draw(true);

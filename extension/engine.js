@@ -4,7 +4,7 @@
 // contradicts what you want rules it out. What is missing becomes a question to ask the seller.
 
 const DAY = 86400000;
-const norm = (s) => ` ${(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9£%/&.]+/g, " ")} `;
+export const norm = (s) => ` ${(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9£%/&.]+/g, " ")} `;
 const has = (text, words) => words.find((w) => text.includes(` ${w} `));
 
 export const BOMBER = {
@@ -126,7 +126,7 @@ export function judge(listing, want, history = [], now = Date.now()) {
   for (const [why, words] of Object.entries(want.reject)) {
     const hit = has(text, words);
     // A stated wanted colour wins, so "black with red lining" is kept.
-    if (hit && !(why === "wrong colour" && has(text, want.want.colour))) return skip(`${why} ("${hit}")`);
+    if (hit && !(why === "wrong colour" && has(text, want.want.colour || []))) return skip(`${why} ("${hit}")`);
   }
   const condition = (listing.condition || "").toLowerCase();
   if (condition && !want.conditions.includes(condition)) return skip(`condition is ${condition}`);
@@ -141,23 +141,27 @@ export function judge(listing, want, history = [], now = Date.now()) {
   }
 
   const reasons = [], ask = [];
-  let score = 0;
+  // Items added in the phone app may leave out material, colour and style, so those are only judged when set.
+  let score = want.base || 0;
 
-  if (has(text, want.strongMaterial)) { score += 25; reasons.push("Says genuine leather"); }
+  if (!want.strongMaterial) { /* Any material will do. */ }
+  else if (has(text, want.strongMaterial)) { score += 25; reasons.push("Says genuine leather"); }
   else {
     if (has(text, want.want.material)) { score += 15; reasons.push("Says leather, but not that it's genuine"); }
     else reasons.push("Material not mentioned");
     ask.push("is it real leather, and could you send a photo of the inside label");
   }
-  if (has(norm(listing.brand), want.doubtfulBrands.map((b) => norm(b).trim()))) {
+  if (has(norm(listing.brand), (want.doubtfulBrands || []).map((b) => norm(b).trim()))) {
     score -= 15; reasons.push(`${listing.brand} is often synthetic, so check the label`);
   }
   if (has(`${norm(listing.brand)}${text}`, want.goodBrands || [])) { score += 12; reasons.push("A brand known for lasting"); }
   else if (want.brandMatters) { score -= 15; reasons.push("Not a brand on your quality list"); }
   if (has(text, want.bonus?.words || [])) { score += 10; reasons.push(want.bonus.why); }
-  if (listing.inCategory || has(text, want.want.style)) { score += 15; reasons.push(`Listed as a ${want.styleName}`); }
+  if (!want.want.style) { /* Any style will do. */ }
+  else if (listing.inCategory || has(text, want.want.style)) { score += 15; reasons.push(`Listed as a ${want.styleName}`); }
   else reasons.push("Style not stated, so look at the photo");
-  if (has(text, want.want.colour)) score += 5;
+  if (!want.want.colour) { /* Any colour will do. */ }
+  else if (has(text, want.want.colour)) score += 5;
   else { reasons.push("Colour not stated, so look at the photo"); }
 
   if (condition.startsWith("new")) { score += 15; reasons.push(`Condition: ${condition}`); }
@@ -168,7 +172,7 @@ export function judge(listing, want, history = [], now = Date.now()) {
   else if (exact) { score += 10; reasons.push(`Your size (${listing.size})`); }
   else ask.push("what size is it");
   if (flat.chest && flat.length) { score += 10; reasons.push(`Measures ${flat.chest}cm pit to pit, ${flat.length}cm long`); }
-  else ask.push(want.measure);
+  else if (want.measure) ask.push(want.measure);
 
   if (total <= want.stealTotal) score += 25;
   else score += Math.round(20 * (want.maxTotal - total) / (want.maxTotal - want.stealTotal));
